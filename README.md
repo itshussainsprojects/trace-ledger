@@ -13,7 +13,7 @@ A driver sees a wallet debit, but the payout still looks pending. Should an oper
 3. Compare the bank reference and amount. Approve a local status repair or escalate.
 4. Try Porto and Berlin. An amount mismatch and a returned transfer both prevent approval.
 
-The React desk at `/trace` simulates checkpoints and keeps its case history in local storage. Reset a completed case to clear its history. It never issues payments. The browser does not call an LLM or a live bank.
+The React desk at `/trace` simulates checkpoints and keeps its case history in local storage. Search the queue by city or transfer ID and add internal notes to the activity log. Reset a completed case to clear its history. It never issues payments. The browser does not call an LLM or a live bank.
 
 ## Run the agent separately
 
