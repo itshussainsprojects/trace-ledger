@@ -40,6 +40,58 @@ const stages = [
   "Reconciled",
   "Escalated",
 ];
+function RunHistory({ id, run, revision }) {
+  const [history, setHistory] = useState(null);
+  const [error, setError] = useState("");
+  const [reload, retry] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    request("history/" + id)
+      .then((h) => {
+        if (!cancelled && h.run === run) {
+          setHistory(h);
+          setError("");
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, run, revision, reload]);
+  if (error)
+    return (
+      <p role="alert">
+        {error}
+        <button onClick={() => retry(reload + 1)}>Retry</button>
+      </p>
+    );
+  if (!history) return <p>Loading Temporal history…</p>;
+  const tasks = new Map(
+    history.events.filter((e) => e.activity).map((e) => [e.id, e.activity]),
+  );
+  return (
+    <div className="execution">
+      <code>{history.workflow}</code>
+      <small>Run ID · {history.run}</small>
+      <p>Temporal events · UTC · internal workflow tasks hidden</p>
+      <ol>
+        {[...history.events].reverse().map((e) => (
+          <li key={e.id}>
+            <time>
+              #{e.id}　{e.time.slice(11, 19)}
+            </time>
+            {(e.activity || tasks.get(e.scheduled) || "").replace("trace.", "")}{" "}
+            {e.type.toLowerCase().replaceAll("_", " ")}
+            {e.attempt > 0 ? " · attempt " + e.attempt : ""}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 export default function Trace() {
   const [i, pick] = useState(() =>
     Math.max(
@@ -65,26 +117,34 @@ export default function Trace() {
     a.time.localeCompare(b.time),
   );
   const match = record.recommendation === "RECONCILE";
-  const [events, receive] = useState([]);
-  const [running, monitor] = useState(false);
   const [focus, inspect] = useState("");
-  async function go(stage) {
-    monitor(stage === 3);
-    receive([]);
+  const running = !!record.running,
+    live = Object.values(data).filter((x) => x.running && !x.paused).length;
+  async function go(stage, drill = false, interrupt = "") {
     inspect("");
-    if (stage === 3)
-      wait("Comparing the statement and running Qwen. Allow up to a minute…");
-    else wait("Updating case…");
+    wait("Syncing case…");
     fail("");
     try {
-      const snapshot = await request(
+      let snapshot = data;
+      if (drill && !s) {
+        snapshot = await request("cases", {
+          case: c.id,
+          stage: 1,
+          version: record.version || 0,
+        });
+        set(snapshot);
+      }
+      snapshot = await request(
         "cases",
         stage === undefined
           ? undefined
-          : { case: c.id, stage, version: record.version || 0 },
-        stage === 3
-          ? (event) => receive((previous) => [...previous, event])
-          : undefined,
+          : {
+              case: c.id,
+              stage,
+              drill,
+              interrupt,
+              version: snapshot[c.id]?.version || 0,
+            },
       );
       set(snapshot);
       if (stage === 0) {
@@ -94,13 +154,42 @@ export default function Trace() {
     } catch (e) {
       fail(e.message);
     } finally {
-      monitor(false);
       wait("");
     }
   }
   useEffect(() => {
     go();
   }, []);
+  useEffect(() => {
+    if (!live || busy) return;
+    const controller = new AbortController();
+    const update = (snapshot) => {
+      if (!controller.signal.aborted) {
+        set(snapshot);
+        fail("");
+      }
+    };
+    async function subscribe() {
+      while (!controller.signal.aborted) {
+        try {
+          const result = await request(
+            "events",
+            undefined,
+            (event) => update(event.snapshot),
+            controller.signal,
+          );
+          update(result);
+          if (!Object.values(result).some((r) => r.running && !r.paused)) break;
+        } catch (e) {
+          if (controller.signal.aborted) return;
+          fail("Connection interrupted. Reconnecting to Temporal…");
+          await new Promise((resolve) => setTimeout(resolve, 5000));
+        }
+      }
+    }
+    subscribe();
+    return () => controller.abort();
+  }, [live, busy]);
   function saveLocal(items) {
     const next = { ...local, [c.id]: items };
     store(next);
@@ -152,7 +241,7 @@ export default function Trace() {
   function selectCase(x) {
     if (!x || busy) return;
     inspect("");
-    receive([]);
+
     setQueue(false);
     pick(cases.indexOf(x));
     localStorage.setItem("trace-selected", x.id);
@@ -265,11 +354,17 @@ export default function Trace() {
     )
       list.scrollTop = Math.max(0, row.offsetTop - list.clientHeight / 3);
   }, [i, query, filter, sort, bucket, queue]);
-  const latest = events.at(-1);
-  const messages =
-    agent?.steps || events.flatMap((event) => (event.step ? [event.step] : []));
-  const active = running ? latest?.active : null;
-  const team = ["Ledger", "Bank", "Case lead"];
+  const messages = agent?.steps || record.steps || [];
+  const team = record.run
+    ? ["Ledger", "Documents", "Bank", "Risk", "Case lead"]
+    : ["Ledger", "Bank", "Case lead"];
+  const active = record.pending || [];
+  const stateLabel = (r) =>
+    r?.running && !r.paused ? (
+      <span className="status s1">{r.outage ? "Retrying" : "Running"}</span>
+    ) : (
+      status(r?.stage || 0)
+    );
   const work = (
     <section>
       <div className="caseHead">
@@ -277,7 +372,7 @@ export default function Trace() {
           <small>Driver wallet　/　EUR</small>
           <h1>Missing payout</h1>
         </div>
-        {status(s)}
+        {stateLabel(record)}
       </div>
       <div className="map" key={c.id}>
         <svg
@@ -370,38 +465,134 @@ export default function Trace() {
                 : record.status === "RETURNED"
                   ? "Payment returned"
                   : "Reference mismatch"
-            : s === 2
-              ? "Paused · debit saved"
-              : s
-                ? "Debit found · bank check pending"
-                : "Check the wallet for a debit"}
+            : running
+              ? record.paused
+                ? "Paused at checkpoint"
+                : record.outage
+                  ? "Waiting for bank retry"
+                  : "Checking evidence…"
+              : s === 2
+                ? "Paused · debit saved"
+                : s
+                  ? "Debit found · bank check pending"
+                  : "Check the wallet for a debit"}
         </span>
         {!busy && (
           <>
-            {s === 1 && (
+            {s === 1 && !record.error && (
               <button className="outline" onClick={() => go(2)}>
                 Pause
               </button>
             )}
-            <button
-              className={s > 3 ? "outline" : "primary"}
-              onClick={() =>
-                s > 3 ? open("reset") : go(!s ? 1 : s < 3 ? 3 : match ? 4 : 5)
-              }
-            >
-              {
-                [
-                  "Investigate",
-                  "Check statement",
-                  "Resume check",
-                  match ? "Reconcile" : "Escalate",
-                  "Reset case",
-                  "Reset case",
-                ][s]
-              }{" "}
-              <ArrowRight />
-            </button>
+            {(!running || record.paused) && (
+              <button
+                className={s > 3 ? "outline" : "primary"}
+                onClick={() =>
+                  s > 3 ? open("reset") : go(!s ? 1 : s < 3 ? 3 : match ? 4 : 5)
+                }
+              >
+                {
+                  [
+                    "Investigate",
+                    record.error ? "Retry step" : "Check statement",
+                    "Resume check",
+                    match ? "Reconcile" : "Escalate",
+                    "Reset case",
+                    "Reset case",
+                  ][s]
+                }{" "}
+                <ArrowRight />
+              </button>
+            )}
           </>
+        )}
+      </div>
+      <div className="workflow">
+        <div className="workflowLine">
+          <strong>Temporal</strong>
+          {record.run ? (
+            <button
+              onClick={() => {
+                setPanel(1);
+                if (mobile)
+                  document
+                    .querySelector(".trace aside")
+                    ?.scrollIntoView({ behavior: "smooth" });
+              }}
+              title={record.run}
+            >
+              Run {record.run.slice(0, 8)} ↗
+            </button>
+          ) : (
+            <span>{s >= 3 ? "Archived review" : "Durable investigation"}</span>
+          )}
+          {record.run && (
+            <span className="push">
+              {record.retries} {record.retries === 1 ? "retry" : "retries"}
+            </span>
+          )}
+        </div>
+        {running &&
+          !busy &&
+          !record.paused &&
+          !record.interrupted &&
+          active.some((x) => team.includes(x)) && (
+            <div className="drill">
+              <span>Stop one activity and watch Temporal restart it.</span>
+              <button
+                className="outline"
+                onClick={() =>
+                  go(
+                    6,
+                    false,
+                    active.find((x) => team.includes(x)),
+                  )
+                }
+              >
+                Interrupt {active.find((x) => team.includes(x))}
+              </button>
+            </div>
+          )}
+        {record.restarting && !record.paused ? (
+          <p role="status">
+            {record.restarting} interrupted · automatic restart in 6s
+          </p>
+        ) : record.error ? (
+          <p role="alert">{record.error}</p>
+        ) : record.outage && !record.paused ? (
+          <p role="status">
+            Bank offline (simulated). Temporal will retry the statement
+            automatically. Wallet and document checks are saved.
+          </p>
+        ) : running ? (
+          <p role="status">
+            {record.paused
+              ? "Pause requested. In-flight work can finish. Resume to continue."
+              : (record.drill && record.attempts?.Statement > 1
+                  ? "Bank recovered. "
+                  : "") +
+                "You can close this tab or investigate another transfer."}
+          </p>
+        ) : s < 3 ? (
+          <div className="drill">
+            <span>Simulate one bank outage after the first two checks.</span>
+            <button
+              className="outline"
+              disabled={!!busy}
+              onClick={() => go(3, true)}
+            >
+              Run recovery demo
+            </button>
+          </div>
+        ) : (
+          <p>
+            {s === 3 ? "Waiting for your decision." : "Review closed."}
+            {record.retries > 0 &&
+              " Recovered after " +
+                record.retries +
+                " automatic " +
+                (record.retries === 1 ? "retry." : "retries.")}
+          </p>
         )}
       </div>
       {busy && !running && (
@@ -429,7 +620,7 @@ export default function Trace() {
             ))}
         </div>
       )}
-      {(running || agent || (failure && events.length > 0)) && (
+      {(running || agent || record.error) && (
         <div className="agents">
           <div className="teamTitle">
             <b>
@@ -438,7 +629,9 @@ export default function Trace() {
             </b>
             <small>
               {running
-                ? seconds + "s · Live"
+                ? record.paused
+                  ? "Paused"
+                  : "Live"
                 : agent
                   ? agent.model + " · " + agent.seconds + "s"
                   : "Paused"}
@@ -453,7 +646,9 @@ export default function Trace() {
                     key={name}
                     onClick={() => inspect(focus === name ? "" : name)}
                     aria-pressed={focus === name}
-                    className={step ? "done" : active === name ? "working" : ""}
+                    className={
+                      step ? "done" : active.includes(name) ? "working" : ""
+                    }
                   >
                     <span>{step ? <Check /> : n + 1}</span>
                     {name}
@@ -491,7 +686,11 @@ export default function Trace() {
             )}
             {running && (
               <p role="status">
-                {active ? active + " · " + latest.task : "Checking statement…"}
+                {record.paused
+                  ? "Resume to continue"
+                  : record.outage
+                    ? "Waiting for retry"
+                    : active.join(" + ") || "Scheduling…"}
               </p>
             )}
           </div>
@@ -551,6 +750,7 @@ export default function Trace() {
       <TabGroup selectedIndex={panel} onChange={setPanel}>
         <TabList>
           <Tab>Activity</Tab>
+          <Tab>History</Tab>
           <Tab>Notes ({local[c.id]?.length || 0})</Tab>
         </TabList>
         <TabPanels>
@@ -564,7 +764,7 @@ export default function Trace() {
               ))}
               <li>Driver reported a missing payout</li>
             </ol>
-            <button className="outline" onClick={() => setPanel(1)}>
+            <button className="outline" onClick={() => setPanel(2)}>
               ＋ Add note
             </button>
             {record.log?.length > 0 && (
@@ -580,6 +780,18 @@ export default function Trace() {
               >
                 Export case JSON ↓
               </a>
+            )}
+          </TabPanel>
+          <TabPanel>
+            {record.run ? (
+              <RunHistory
+                key={record.run}
+                id={c.id}
+                run={record.run}
+                revision={log.length}
+              />
+            ) : (
+              <p>Start an investigation to see Temporal events.</p>
             )}
           </TabPanel>
           <TabPanel>
@@ -648,7 +860,7 @@ export default function Trace() {
       </header>
       <main>
         <div className="inbox" hidden={mobile && !queue}>
-          <h2>Investigations</h2>
+          <h2>Investigations {live > 0 && <small> · {live} running</small>}</h2>
           <nav>
             {["All", "Open", "Closed"].map((f) => (
               <button
@@ -720,7 +932,7 @@ export default function Trace() {
                   <b>{x.city}</b>
                   <code>{euro(x.amount)}</code>
                   <small>{x.id}</small>
-                  {status(r?.stage || 0)}
+                  {stateLabel(r)}
                 </button>
               );
             })}
@@ -816,8 +1028,8 @@ export default function Trace() {
           ) : detail === "reset" ? (
             <>
               <p>
-                This clears the case history on the server and removes private
-                notes from this device.
+                This removes the case from your desk and clears local notes.
+                Temporal retains the closed run for 24 hours.
               </p>
               <button
                 className="primary"
@@ -845,8 +1057,10 @@ export default function Trace() {
                 reconciliation. Qwen suggests a follow-up. No money moves.
               </p>
               <p>
-                Cases expire 24 hours after the last update. Press / to find a
-                case.
+                Use Run recovery demo to interrupt a simulated bank lookup. Open
+                History for real Temporal events. Switch cases to run up to
+                three reviews at once. The desk keeps a run for 24 hours. Press
+                / to find a case.
               </p>
             </>
           )}

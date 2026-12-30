@@ -1,5 +1,4 @@
-"""Single-process sandbox API. Only the reverse proxy is public."""
-
+"""Only the reverse proxy is public. One API process owns the session index."""
 import asyncio
 import hashlib
 import json
@@ -9,19 +8,25 @@ import sqlite3
 import time
 from collections import deque
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import timedelta
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
-from demo.agents import Agent, Team, stream
-from tools.fin.trace_payout import trace_payout
+from temporalio.api.enums.v1 import EventType
+from temporalio.client import Client, WorkflowUpdateFailedError
+from temporalio.common import WorkflowIDReusePolicy
+from temporalio.exceptions import WorkflowAlreadyStartedError
+from temporalio.service import RPCError
 
-ROOT = Path(__file__).resolve().parents[1]
+from demo.agents import MODEL, ROOT, ROWS
+from demo.investigation import QUEUE, Investigation
+
 DB = os.environ.get("STATE_DIRECTORY", str(ROOT / "demo")) + "/trace.sqlite3"
-MODEL = os.environ.get("MODEL_URL", "http://127.0.0.1:19301")
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
     CORSMiddleware,
@@ -34,7 +39,27 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 traffic = deque(maxlen=600)
-lock = asyncio.Lock()
+
+locks = [asyncio.Lock() for _ in range(64)]
+rpc_limit = timedelta(seconds=8)
+client = None
+connect_lock = asyncio.Lock()
+
+
+async def temporal():
+    global client
+    async with connect_lock:
+        if client is None:
+            client = await asyncio.wait_for(
+                Client.connect(
+                    os.getenv("TEMPORAL_ADDRESS", "127.0.0.1:7233"),
+                    namespace=os.getenv("TRACE_NAMESPACE", "trace"),
+                ),
+                8,
+            )
+    return client
+
+
 with closing(sqlite3.connect(DB)) as db:
     db.execute(
         "CREATE TABLE IF NOT EXISTS sessions (key TEXT PRIMARY KEY, updated INTEGER, body TEXT)"
@@ -51,24 +76,31 @@ def session(request: Request, expensive=False):
         raise HTTPException(429, "Wait a minute and try again.")
     if expensive:
         if (
-            lock.locked()
+            sum(t > now - 60 and heavy for t, _, heavy in traffic) >= 16
             or sum(t > now - 60 and heavy and addr == ip for t, addr, heavy in traffic)
-            >= 6
+            >= 8
         ):
             raise HTTPException(429, "The agent is busy. Retry shortly.")
-        free = int(
-            Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]
-        )
-        if free < 850000:
+        if (
+            Path("/proc/meminfo").exists()
+            and int(
+                Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]
+            )
+            < 1100000
+        ):
             raise HTTPException(503, "Analysis paused while server resources are low.")
     traffic.append((now, ip, expensive))
     key = hashlib.sha256(bearer.encode()).hexdigest()
+    return key
+
+
+def load(key):
     with closing(sqlite3.connect(DB)) as db:
         row = db.execute(
             "SELECT body FROM sessions WHERE key=? AND updated>?",
             (key, time.time() - 86400),
         ).fetchone()
-    return key, json.loads(row[0]) if row else {}
+    return json.loads(row[0]) if row else {}
 
 
 def save(key, state):
@@ -89,219 +121,247 @@ async def health():
     async with httpx.AsyncClient(timeout=4) as client:
         response = await client.get(MODEL + "/health")
         response.raise_for_status()
-    return {"service": "trace", "ready": True}
-
-
-async def infer(prompt, grammar, limit):
-    body = {
-        "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0,
-        "max_tokens": limit,
-        "grammar": grammar,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=65) as client:
-            response = await client.post(MODEL + "/v1/chat/completions", json=body)
-            response.raise_for_status()
-            raw = response.json()
-            answer = raw["choices"][0]["message"]["content"].strip()
-            if (
-                not answer
-                or raw["choices"][0]["finish_reason"] == "length"
-                and limit > 2
-            ):
-                raise ValueError()
-            return answer, raw["usage"]["completion_tokens"], raw["model"]
-    except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
-        raise HTTPException(
-            503, "Analysis unavailable. Your previous step is safe. Retry shortly."
-        ) from exc
-
-
-async def decide(prompt, options):
-    grammar = "root ::= " + " | ".join(json.dumps(k) for k in options)
-    key, tokens, model = await infer(prompt, grammar, 2)
-    if key not in options:
-        raise HTTPException(503, "Invalid agent decision. Retry.")
-    return key, tokens, model
-
-
-ledger_agent = Agent("Ledger", "Choose the wallet evidence to send to Bank.")
-bank_agent = Agent("Bank", "Cross-check the ledger with a different statement field.")
-review_agent = Agent("Case lead", "Choose the operator's next action.")
-
-
-async def investigate(row, recommendation, emit=lambda event: None):
-    started = time.monotonic()
-    team = Team(decide, emit)
-    debit = row["amount"]
-    ref = row["ref"]
-    team.send(
-        "Intake", "Ledger", "Wallet debit", f"{row['id']} · EUR {debit / 100:.2f}"
-    )
-
-    def evidence(text):
-        return text, text
-
-    first, wallet = await ledger_agent.run(
-        team,
-        "Bank",
-        f"Missing EUR {debit / 100:.2f}. Wallet {ref}.",
-        {
-            "A": (
-                "Compare amounts",
-                lambda: evidence(
-                    f"Bank variance EUR {(row['paid'] - debit) / 100:+.2f}"
-                ),
-            ),
-            "B": (
-                "Trace reference",
-                lambda: evidence(f"Wallet {ref} / bank {row['receipt']}"),
-            ),
-        },
-    )
-    checks = {
-        "A": ("Check settlement", lambda: evidence(f"Bank status {row['status']}")),
-        "B": (
-            "Trace reference",
-            lambda: evidence(f"Wallet {ref} / bank {row['receipt']}"),
-        )
-        if first == "A"
-        else (
-            "Compare amounts",
-            lambda: evidence(f"Bank variance EUR {(row['paid'] - debit) / 100:+.2f}"),
-        ),
-    }
-    _, statement = await bank_agent.run(
-        team,
-        "Case lead",
-        f"Ledger reports {wallet}. Bank status {row['status']}.",
-        checks,
-    )
-    issues = []
-    if row["status"] == "RETURNED":
-        issues.append("Bank returned the transfer")
-    if row["ref"] != row["receipt"]:
-        issues.append("Payment references differ")
-    if row["amount"] != row["paid"]:
-        issues.append(f"Bank variance EUR {(row['paid'] - row['amount']) / 100:+.2f}")
-    facts = ". ".join(issues) or "Settled with matching debit and reference"
-    actions = (
-        {"A": "Verify the wallet callback.", "B": "Review settlement timestamps."}
-        if recommendation == "RECONCILE"
-        else {
-            "A": "Request the bank receipt.",
-            "B": "Review beneficiary details.",
-            "C": "Request a ledger audit.",
-        }
-    )
-    team.send("Java rules", "Case lead", recommendation.title(), facts)
-    _, advice = await review_agent.run(
-        team,
-        "Operator",
-        f"Ledger: {wallet}. Bank: {statement}. Rule: {recommendation}. {facts}.",
-        {k: (value, lambda v=value: evidence(v)) for k, value in actions.items()},
-        label="Suggested action",
-    )
-    return {
-        "tool": "Payout review",
-        "finding": facts + ".",
-        "steps": team.steps,
-        "advice": advice,
-        "tokens": team.tokens,
-        "model": team.model,
-        "seconds": round(time.monotonic() - started, 1),
-    }
-
-
-rows = {
-    r["id"]: r for r in json.loads((ROOT / "frontend/src/payouts.json").read_text())
-}
+    c = await temporal()
+    if not await c.service_client.check_health(timeout=timedelta(seconds=4)):
+        raise HTTPException(503, "Temporal unavailable")
+    return {"service": "trace", "ready": True, "engine": "Temporal"}
 
 
 class Action(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     case: str = Field(max_length=16)
-    stage: int = Field(ge=0, le=5)
+    stage: int = Field(ge=0, le=6)
     version: int = Field(ge=0)
+    drill: bool = False
+    interrupt: str = Field(default="", max_length=16)
+
+
+def guard(key):
+    return locks[int(key[:2], 16) % len(locks)]
+
+
+def handle(c, r):
+    return c.get_workflow_handle(r["workflow"], run_id=r.get("run"))
+
+
+async def refresh(key, state):
+    # Stable snapshots are cached. Temporal is authoritative during work or
+    # after a lost update response. Never hold a SQLite transaction over RPC.
+    changed = False
+    for case, r in list(state.items()):
+        if not r.get("workflow") or (
+            not (r.get("running") or r.get("sync"))
+            and r.get("expires", 0) >= time.time()
+        ):
+            continue
+        if r.get("expires", 0) < time.time():
+            state[case] = {"stage": 0, "version": r["version"] + 1}
+        else:
+            c = await temporal()
+            snap = await handle(c, r).query(
+                Investigation.snapshot, rpc_timeout=rpc_limit
+            )
+            if not snap:
+                raise HTTPException(503, "Worker starting. Reload shortly.")
+            state[case] = snap
+        changed |= state[case] != r
+    if changed:
+        save(key, state)
+    return state
+
+
+async def read_cases(key):
+    async with guard(key):
+        return await refresh(key, load(key))
 
 
 @app.get("/cases")
 async def cases(request: Request):
-    return session(request)[1]
+    return await read_cases(session(request))
+
+
+@app.get("/events")
+async def events(request: Request):
+    key = session(request)
+
+    async def watch():
+        # Disconnecting only closes this subscription, never the Workflow.
+        for _ in range(30):
+            await asyncio.sleep(2)
+            try:
+                state = await read_cases(key)
+            except Exception:
+                yield 'data: {"error":"Worker reconnecting. Reload shortly."}\n\n'
+                return
+            done = not any(
+                r.get("running") and not r.get("paused") for r in state.values()
+            )
+            yield "data: " + json.dumps(
+                {"result" if done else "snapshot": state}
+            ) + "\n\n"
+            if done:
+                return
+        yield "data: " + json.dumps({"result": state}) + "\n\n"
+
+    return StreamingResponse(
+        watch(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/history/{case}")
+async def history(request: Request, case: str):
+    r = load(session(request)).get(case, {})
+    if not r.get("workflow"):
+        raise HTTPException(404, "No run in this session.")
+    h = handle(await temporal(), r)
+    entries = []
+    async for event in h.fetch_history_events(rpc_timeout=rpc_limit):
+        kind = EventType.Name(event.event_type).removeprefix("EVENT_TYPE_")
+        if kind.startswith("WORKFLOW_TASK_"):
+            continue
+        field = event.WhichOneof("attributes")
+        attrs = getattr(event, field, None) if field else None
+        name = getattr(getattr(attrs, "activity_type", None), "name", "")
+        entries.append(
+            dict(
+                id=event.event_id,
+                time=event.event_time.ToJsonString(),
+                type=kind,
+                activity=name,
+                attempt=getattr(attrs, "attempt", 0),
+                scheduled=getattr(attrs, "scheduled_event_id", 0),
+            )
+        )
+        if len(entries) >= 300:
+            break
+    return dict(run=r["run"], workflow=r["workflow"], events=entries)
 
 
 @app.post("/cases")
 async def change(request: Request, action: Action):
-    if action.stage == 3 and "text/event-stream" in request.headers.get("accept", ""):
-        return stream(lambda emit: process_case(request, action, emit))
-    return await process_case(request, action, lambda event: None)
-
-
-async def process_case(request, action, emit):
-    target = action.stage
-    key, state = session(request, target == 3)
-    current = state.get(action.case, {})
-    before = current.get("stage", 0)
-    allowed = {0: [1], 1: [2, 3], 2: [3], 3: [4, 5], 4: [0], 5: [0]}
-    if (
-        action.case not in rows
-        or target not in allowed[before]
-        or action.version != current.get("version", 0)
-    ):
-        raise HTTPException(409, "Refresh to load the latest case.")
-    if target == 4 and current.get("recommendation") != "RECONCILE":
-        raise HTTPException(409, "Reconciliation is blocked.")
-    result = {**current, "stage": target, "version": action.version + 1}
-    row = rows[action.case]
-    if target == 1:
-        result.update(ref=row["ref"], amount=row["amount"])
-    if target == 3:
-        async with lock:
-            try:
-                checked = await asyncio.to_thread(
-                    trace_payout, {"transfer_id": action.case}
+    key = session(request, action.stage in (1, 3))
+    async with guard(key):
+        state = await refresh(key, load(key))
+        case = action.case
+        target = action.stage
+        r = state.get(case, {})
+        before = r.get("stage", 0)
+        if case not in ROWS or action.version != r.get("version", 0):
+            raise HTTPException(409, "Refresh to load the latest case.")
+        if target == 0 and before in (4, 5):
+            state[case] = dict(stage=0, version=action.version + 1)
+            return save(key, state)
+        if target == 4 and r.get("recommendation") != "RECONCILE":
+            raise HTTPException(409, "Reconciliation is blocked.")
+        if (
+            target == 3
+            and not r.get("running")
+            and sum(bool(v.get("running")) for v in state.values()) >= 3
+        ):
+            raise HTTPException(
+                429, "Three reviews already running. Wait for one to finish."
+            )
+        c = await temporal()
+        if not r.get("workflow"):
+            # Import an existing desk checkpoint without re-running a completed review.
+            if before == 3 and target in (4, 5):
+                r.update(stage=target, version=action.version + 1)
+                r.setdefault("log", []).append(
+                    dict(
+                        time=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        label="Legacy case · "
+                        + ("reconciled" if target == 4 else "escalated"),
+                    )
                 )
-            except Exception as exc:
+                return save(key, state)
+            if not (
+                (not before and target == 1) or (before in (1, 2) and target in (2, 3))
+            ):
+                raise HTTPException(409, "Invalid transition.")
+            row = ROWS[case]
+            version = action.version + int(target == 1)
+            wid = (
+                "payout-"
+                + case
+                + "-"
+                + hashlib.sha256(f"{key}:{case}:{version}".encode()).hexdigest()[:32]
+            )
+            seed = dict(
+                case=case,
+                amount=row["amount"],
+                ref=row["ref"],
+                version=version,
+                stage=1,
+                expires=int(time.time()) + 86400,
+            )
+            try:
+                h = await c.start_workflow(
+                    Investigation.run,
+                    seed,
+                    id=wid,
+                    task_queue=QUEUE,
+                    execution_timeout=timedelta(hours=25),
+                    id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,
+                    rpc_timeout=rpc_limit,
+                )
+            except WorkflowAlreadyStartedError:
+                h = c.get_workflow_handle(wid)
+            state[case] = dict(**seed, workflow=wid, sync=True)
+            save(key, state)
+            state = await refresh(key, state)
+            if target == 1:
+                return state
+            r = state[case]
+        if before >= 4 or target not in (2, 3, 4, 5, 6):
+            raise HTTPException(409, "Invalid transition.")
+        # Rehydrate an idle workflow after a worker restart before deciding.
+        if target in (4, 5):
+            current = await handle(c, r).query(
+                Investigation.snapshot, rpc_timeout=rpc_limit
+            )
+            if current.get("version") != action.version or current.get("stage") != 3:
+                state[case] = current
+                save(key, state)
+                raise HTTPException(409, "Refresh to load the latest case.")
+        r["sync"] = True
+        save(key, state)
+        try:
+            state[case] = await handle(c, r).execute_update(
+                Investigation.command, action.model_dump(), rpc_timeout=rpc_limit
+            )
+        except WorkflowUpdateFailedError as exc:
+            # One bounded retry only for a still-pending, version-matched approval.
+            fresh = await refresh(key, state)
+            now = fresh[case]
+            if (
+                target not in (4, 5)
+                or now.get("stage") != 3
+                or now.get("version") != action.version
+            ):
                 raise HTTPException(
-                    503, "Statement check failed. Retry shortly."
+                    409, "Action blocked. Reload the latest case."
                 ) from exc
-            result.update(checked)
-            result["agent"] = await investigate(row, checked["recommendation"], emit)
-        key, state = session(request)
-        if state.get(action.case, {}) != current:
-            raise HTTPException(409, "Case changed. Refresh and retry.")
-    labels = [
-        "",
-        "Ledger debit found · checkpoint saved",
-        "Investigation paused",
-        "Bank statement compared",
-        "Operator approved reconciliation",
-        "Operator escalated case",
-    ]
+            now["sync"] = True
+            save(key, state)
+            try:
+                state[case] = await handle(c, now).execute_update(
+                    Investigation.command, action.model_dump(), rpc_timeout=rpc_limit
+                )
+            except WorkflowUpdateFailedError as retry:
+                raise HTTPException(
+                    409, "Action blocked. Reload the latest case."
+                ) from retry
+        return save(key, state)
 
-    def event(label):
-        return {
-            "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "label": label,
-        }
 
-    result["log"] = [*current.get("log", []), event(labels[target])]
-    if target == 3:
-        result["log"][-1]["time"] = result["agent"]["steps"][0]["time"]
-        result["log"].extend(
-            {
-                "time": step["time"],
-                "label": step["sender"]
-                + " → "
-                + step["recipient"]
-                + " · "
-                + step["tool"],
-            }
-            for step in result["agent"]["steps"]
-            if step["kind"] == "agent"
-        )
-    if not target:
-        result = {"stage": 0, "version": result["version"], "log": []}
-    state[action.case] = result
-    return save(key, state)
+@app.exception_handler(RPCError)
+@app.exception_handler(asyncio.TimeoutError)
+async def unavailable(request, exc):
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(
+        {"detail": "Temporal reconnecting. Reload to check the last saved step."},
+        status_code=503,
+    )

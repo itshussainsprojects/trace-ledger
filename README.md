@@ -1,12 +1,14 @@
 # ![Trace Ledger — SEPA payout investigations](docs/figures/cover.svg)
 
-**[Open the case queue](https://vladislav77777.github.io/trace-ledger/)** · [Watch demo (29s)](https://vladislav77777.github.io/trace-ledger/video.html) · [Architecture](#architecture) · [Run locally](#run-locally)
+**[Open the case queue](https://vladislav77777.github.io/trace-ledger/)** · [Earlier walkthrough (29s)](https://vladislav77777.github.io/trace-ledger/video.html) · [Architecture](#architecture) · [Run locally](#run-locally)
 
 A driver in Porto is missing **€765**. The bank says the transfer settled. Would you send it again?
 
 Trace Ledger brings the wallet debit, bank statement and agent findings into one view. The operator decides whether to reconcile the records or escalate the case.
 
 [![Play Trace Ledger demo · Investigating a €9 payout discrepancy (29 seconds)](docs/video-cover.png)](https://vladislav77777.github.io/trace-ledger/video.html)
+
+The video and screenshot show the earlier three-agent review. [Try the live recovery demo](#reproduce-a-failure) for the current workflow.
 
 [Download MP4](https://vladislav77777.github.io/trace-ledger/walkthrough.mp4) · [Full screenshot](preview.png)
 
@@ -24,36 +26,46 @@ Search the [60 synthetic reports](frontend/src/payouts.json) by city or transfer
 
 | Case | What the bank reports | Operator action |
 | --- | --- | --- |
-| Lisbon · `TR-8042` | €1,284.50 settled in full, matching reference | Reconcile or escalate |
+| Lisbon · `TR-8042` | €1,284.50 settled in full, matching reference | Reconcile |
 | Madrid · `TR-7999` | Correct amount, different reference | Escalate |
 | Berlin · `TR-8011` | Payment returned, matching amount | Escalate |
 
-To try recovery, select **Pause** after the debit lookup, refresh, then resume. The server restores the checkpoint from SQLite and rejects stale updates with HTTP 409.
+## Reproduce a failure
+
+1. Open [Porto · TR-8039](https://vladislav77777.github.io/trace-ledger/) and select **Run recovery demo** on a fresh case. Note the Run ID.
+2. Open **History**. The first statement lookup deliberately fails. Temporal waits eight seconds and retries that activity. The completed wallet and document checks stay on record.
+3. Refresh the tab during the retry. Check the Run ID and the second statement attempt. When the five agents finish, select **Escalate** to record your decision.
+
+For a second experiment, interrupt a running agent with **Interrupt Ledger** while Ledger is active. The workflow cancels that activity, waits six seconds and schedules it again. **Pause** lets in-flight work finish and holds the next step until **Resume check**. Neither control stops the shared worker.
 
 ## Architecture
 
-The [React desk](frontend/src/pages/Trace.jsx) sends the case ID and version to [FastAPI](demo/server.py). Before the first model call, [Java](tools/fin/Reconcile.java) checks the amount in cents, the payment reference and the settlement status. Reconciliation requires matching amounts and references plus a settled payment.
+![React and FastAPI start a Temporal workflow. Parallel evidence checks feed Java reconciliation and agent review. The operator decision returns to Temporal.](docs/figures/architecture.svg)
 
-![FastAPI checks the case version and calls Java. Ledger sends evidence to Bank. Case lead receives both reports and the Java verdict. The operator confirms an allowed action and the API saves the case in SQLite.](docs/figures/architecture.svg)
+The [React desk](frontend/src/pages/Trace.jsx) sends a transfer ID and case version to [FastAPI](demo/server.py). Each [Temporal workflow](demo/investigation.py) owns one investigation. PostgreSQL stores Temporal history. SQLite indexes sessions and caches desk snapshots. Refreshing the page reconnects to the same run.
 
-**Ledger** chooses the first comparison. **Bank** receives the result and checks another field. **Case lead** uses both reports and the verdict to suggest an allowed follow-up. All three share one Qwen 2.5 1.5B model.
+- **Ledger and Documents** start in parallel. They inspect the wallet and a [synthetic remittance record](demo/remittances.json). The [worker](demo/worker.py) shares a single model slot across cases.
+- **Statement** calls [Java](tools/fin/Reconcile.java) to compare integer cents, reference and settlement status. Only a settled match can be reconciled.
+- **Bank, Risk and Case lead** receive prior findings and the statement. Each [agent](demo/agents.py) uses Qwen 2.5 1.5B to choose from bounded actions. Inspect the handoffs under **Investigation team**.
+- **The operator** closes the case through a versioned workflow update. Stale decisions are rejected. **Export case JSON** includes the evidence and case log. Private notes stay in the browser.
 
-Select an agent under **Investigation team** to inspect its incoming and outgoing messages. The [event stream](demo/agents.py) records tool results and timings. **Export case JSON** includes the evidence and activity log. Private notes stay in the browser.
-
-> The public sandbox uses synthetic transactions and has no bank connection. Sessions expire after 24 hours of inactivity and may be evicted earlier at capacity.
+> The public sandbox uses synthetic transactions. It has no bank connection, PDF extraction or money movement. Review a case within 24 hours. Inactive sessions can expire earlier at capacity.
 
 ## Run locally
 
 <details>
 <summary><strong>Sandbox API and local inference</strong></summary>
 
-Install the repository dependencies with `uv sync` and put JDK 17+ on PATH. The hosted sandbox precompiles `tools/fin/Reconcile.java` with JDK 21. Local runs can use source-file mode. Start llama.cpp with a Qwen 2.5 Instruct GGUF on loopback port 19301. Set `MODEL_URL` to change the inference address. Run one API process from the repository root.
+Install the repository dependencies with `uv sync` and put JDK 17+ on PATH. The hosted sandbox precompiles `tools/fin/Reconcile.java` with JDK 21. Local runs can use source-file mode. Start llama.cpp with a Qwen 2.5 Instruct GGUF on loopback port 19301. Set `MODEL_URL` to change the inference address. Start Temporal and PostgreSQL, then launch the worker and API in separate terminals from the repository root. The Compose server uses the default namespace. The hosted deployment uses a dedicated `trace` namespace.
 
 ```sh
-uv run uvicorn demo.server:app --host 127.0.0.1 --port 19302
+docker compose up -d postgresql temporal
+TRACE_NAMESPACE=default uv run python -m demo.worker
+# In another terminal
+TRACE_NAMESPACE=default uv run python -m uvicorn demo.server:app --host 127.0.0.1 --port 19302
 ```
 
-Set the base URL in [the client](frontend/src/pages/ledger.js) to `http://127.0.0.1:19302/` before rebuilding for local API development. The checked-in bundle targets the public HTTPS service. In production the proxy limits requests to 32 KB. Analysis may take several seconds. A busy agent returns HTTP 429. If inference fails, retry the same step.
+Set the base URL in [the client](frontend/src/pages/ledger.js) to `http://127.0.0.1:19302/` before rebuilding for local API development. The checked-in bundle targets the public HTTPS service. In production the proxy limits requests to 32 KB. Leave the worker running for background investigations.
 
 </details>
 
@@ -80,14 +92,14 @@ Copy `.env.example` to `.env`, configure your model and credentials, keep `AGENT
 
 The separate Temporal chat invokes the read-only [TracePayout activity handler](tools/fin/trace_payout.py). Java checks integer cents, the reference and the bank status against normalized statement data. The agent explains the result for human review. Temporal uses PostgreSQL for workflow history. The desk and worker share [fixtures](frontend/src/payouts.json), with independent state. No PDF extraction or bank integration is configured.
 
-With JDK 17+ on PATH, run `uv run pytest tests/test_trace_payout.py tests/test_review_team.py` from the repository root.
+With JDK 17+ on PATH, run `uv run python -m pytest tests/test_trace_payout.py tests/test_review_team.py` from the repository root.
 
 </details>
 
 <details>
 <summary><strong>Resource limits and streaming</strong></summary>
 
-Each review makes at most three sequential inference calls. The hosted demos share one model slot. On Linux, before each call the runtime samples host CPU idle time for half a second and checks available memory. Below 25% idle CPU or 850,000 kB available, the review stops and can be retried. The browser requests a private event stream on the same POST endpoint. Ordinary JSON clients receive the completed result.
+A normal run makes five model calls. The hosted demos share one slot. Before inference, the Linux worker checks for at least 25% idle CPU and 850,000 kB available memory. Temporal limits automatic retries to three attempts per activity. After exhaustion, **Retry step** reuses completed results. The desk follows progress over an authenticated event stream and reads workflow history on demand.
 
 </details>
 

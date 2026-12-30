@@ -1,14 +1,22 @@
-"""Request-scoped agents. Only a selected action can call a local tool."""
-
+"""One model decision per Temporal activity. Tool functions are read-only."""
 import asyncio
 import json
+import os
 import time
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import httpx
 from fastapi import HTTPException
-from fastapi.responses import StreamingResponse
+
+MODEL = os.environ.get("MODEL_URL", "http://127.0.0.1:19301")
+ROOT = Path(__file__).resolve().parents[1]
+ROWS = {
+    r["id"]: r for r in json.loads((ROOT / "frontend/src/payouts.json").read_text())
+}
+DOCUMENTS = {
+    d["transfer"]: d for d in json.loads((ROOT / "demo/remittances.json").read_text())
+}
 
 
 def cpu_sample():
@@ -32,87 +40,141 @@ async def check_capacity():
         )
 
 
-@dataclass(frozen=True)
-class Agent:
-    name: str
-    task: str
+async def infer(prompt, grammar, limit):
+    body = {
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0,
+        "max_tokens": limit,
+        "grammar": grammar,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=65) as client:
+            response = await client.post(MODEL + "/v1/chat/completions", json=body)
+            response.raise_for_status()
+            raw = response.json()
+            answer = raw["choices"][0]["message"]["content"].strip()
+            if (
+                not answer
+                or raw["choices"][0]["finish_reason"] == "length"
+                and limit > 2
+            ):
+                raise ValueError()
+            return answer, raw["usage"]["completion_tokens"], raw["model"]
+    except (httpx.HTTPError, ValueError, KeyError, IndexError) as exc:
+        raise HTTPException(
+            503, "Analysis unavailable. Your previous step is safe. Retry shortly."
+        ) from exc
 
-    async def run(self, team, recipient, context, tools, label=None):
-        await check_capacity()
-        team.emit({"active": self.name, "task": self.task})
-        menu = " ".join(f"{key}: {tool[0]}." for key, tool in tools.items())
-        prompt = f"You are {self.name}. {self.task} {context} Choose one. {menu}"
-        start = time.monotonic()
-        key, count, team.model = await team.decide(prompt, tools)
-        team.tokens += count
-        name, execute = tools[key]
-        payload, finding = execute()
-        team.send(
-            self.name,
-            recipient,
-            label or name,
-            finding,
-            round(time.monotonic() - start, 1),
+
+async def decide(prompt, options):
+    grammar = "root ::= " + " | ".join(json.dumps(k) for k in options)
+    key, tokens, model = await infer(prompt, grammar, 2)
+    if key not in options:
+        raise HTTPException(503, "Invalid agent decision. Retry.")
+    return key, tokens, model
+
+
+def menu(name, row, inputs):
+    amount = row["amount"]
+    ref = row["ref"]
+    if name == "Ledger":
+        return (
+            "Bank",
+            "Choose wallet evidence.",
+            {
+                "A": (
+                    "Read wallet debit",
+                    f"Wallet debit EUR {amount/100:.2f} · {ref}",
+                ),
+                "B": ("Trace reference", f"Wallet reference {ref} · {row['id']}"),
+            },
         )
-        return key, payload
-
-
-class Team:
-    def __init__(self, decide, emit):
-        self.decide = decide
-        self.emit = emit
-        self.steps = []
-        self.tokens = 0
-        self.model = ""
-
-    def send(self, sender, recipient, tool, finding, seconds=None):
-        step = dict(
-            time=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-            sender=sender,
-            recipient=recipient,
-            tool=tool,
-            finding=finding,
-            seconds=seconds,
-            kind="agent" if seconds is not None else "rule",
+    if name == "Documents":
+        doc = DOCUMENTS[row["id"]]
+        return (
+            "Bank",
+            "Select remittance evidence.",
+            {
+                "A": (
+                    "Read remittance amount",
+                    f"Advice {doc['number']} · EUR {doc['cents']/100:.2f}",
+                ),
+                "B": (
+                    "Read remittance reference",
+                    f"Advice {doc['number']} · {doc['reference']}",
+                ),
+            },
         )
-        self.steps.append(step)
-        self.emit({"step": step})
-
-
-def stream(run):
-    """One POST, one private event stream. No global subscriber or polling."""
-
-    async def events():
-        queue = asyncio.Queue()
-
-        async def execute():
-            try:
-                result = await run(queue.put_nowait)
-                queue.put_nowait({"result": result})
-            except HTTPException as error:
-                queue.put_nowait({"error": error.detail})
-            except Exception:
-                queue.put_nowait(
-                    {"error": "Review interrupted. Reload before retrying."}
-                )
-
-        task = asyncio.create_task(execute())
-        try:
-            while True:
-                try:
-                    event = await asyncio.wait_for(queue.get(), 10)
-                except asyncio.TimeoutError:
-                    yield ": keepalive\n\n"
-                    continue
-                yield "data: " + json.dumps(event) + "\n\n"
-                if "result" in event or "error" in event:
-                    break
-        finally:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-
-    return StreamingResponse(
-        events(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    bank = inputs["statement"]
+    delta = bank["paid"] - amount
+    if name == "Bank":
+        return (
+            "Risk",
+            "Choose bank check.",
+            {
+                "A": ("Compare amounts", f"Bank variance EUR {delta/100:+.2f}"),
+                "B": ("Trace reference", f"Wallet {ref} / bank {bank['receipt']}"),
+                "C": ("Check settlement", f"Bank status {bank['status']}"),
+            },
+        )
+    if name == "Risk":
+        doc = DOCUMENTS[row["id"]]
+        return (
+            "Case lead",
+            "Choose risk check.",
+            {
+                "A": (
+                    "Duplicate payout risk",
+                    "Already settled · do not resend"
+                    if bank["status"] == "SETTLED"
+                    else "No settled credit · verify return before any reissue",
+                ),
+                "B": (
+                    "Document mismatch",
+                    "Advice matches statement"
+                    if (doc["reference"], doc["cents"])
+                    == (bank["receipt"], bank["paid"])
+                    else "Remittance and statement differ",
+                ),
+            },
+        )
+    if name != "Case lead":
+        raise ValueError("Unknown investigator")
+    choices = (
+        ["Verify the wallet callback.", "Review settlement timestamps."]
+        if bank["recommendation"] == "RECONCILE"
+        else [
+            "Request the bank receipt.",
+            "Review beneficiary details.",
+            "Request a ledger audit.",
+        ]
     )
+    return (
+        "Operator",
+        "Choose one permitted follow-up.",
+        {k: (v, v) for k, v in zip("ABC", choices)},
+    )
+
+
+async def review_step(name, row, inputs):
+    await check_capacity()
+    recipient, task, tools = menu(name, row, inputs)
+    options = " ".join(f"{key}: {tool[0]}." for key, tool in tools.items())
+    evidence = " ".join(str(v) for k, v in inputs.items() if k != "statement")
+    if "statement" in inputs:
+        b = inputs["statement"]
+        evidence += f" {b['status']} {b['recommendation']} {b['facts']}"
+    prompt = f"{name}: {task} {evidence or row['ref']+' EUR '+str(row['amount']/100)} {options}"
+    start = time.monotonic()
+    key, count, model = await decide(prompt, tools)
+    tool, finding = tools[key]
+    step = dict(
+        sender=name,
+        recipient=recipient,
+        tool="Suggested action" if name == "Case lead" else tool,
+        finding=finding,
+        time=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        kind="agent",
+        seconds=round(time.monotonic() - start, 1),
+    )
+    return dict(step=step, tokens=count, model=model)

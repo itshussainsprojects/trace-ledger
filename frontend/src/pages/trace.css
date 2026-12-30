@@ -907,3 +907,87 @@ body {
     font-size: 10px;
   }
 }
+
+.trace .workflow {
+  border-block: 1px solid var(--edge);
+  padding: 12px 0;
+  margin: 6px 0 16px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.trace .workflow strong {
+  width: auto;
+  font:
+    600 13px/1.5 Inter,
+    Arial,
+    sans-serif;
+  letter-spacing: 0;
+  color: var(--green);
+}
+.trace .workflowLine,
+.trace .drill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.trace .workflowLine button {
+  font:
+    12px Consolas,
+    monospace;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.trace .workflowLine button:hover {
+  color: white;
+}
+.trace .drill {
+  margin-top: 8px;
+  justify-content: space-between;
+}
+.trace .drill button {
+  color: var(--gold);
+}
+.trace .workflow p {
+  margin: 8px 0 0;
+}
+.trace .workflow [role="status"],
+.trace .workflow [role="alert"] {
+  color: var(--gold);
+}
+.trace .execution {
+  overflow-wrap: anywhere;
+  padding-top: 12px;
+}
+.trace .execution small {
+  display: block;
+}
+.trace .execution code {
+  color: var(--green);
+}
+.trace .execution ol {
+  max-height: 510px;
+  overflow: auto;
+}
+.trace .execution li {
+  font-size: 12px;
+}
+.trace .path {
+  flex-wrap: wrap;
+}
+.trace .path button {
+  padding: 5px 8px;
+  gap: 5px;
+}
+.trace .inbox h2 small {
+  color: var(--gold);
+  font-size: 12px;
+}
+@media (max-width: 780px) {
+  .trace .path {
+    justify-content: flex-start;
+  }
+  .trace .path::before {
+    display: none;
+  }
+}

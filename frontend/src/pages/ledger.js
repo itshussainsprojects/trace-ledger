@@ -1,4 +1,4 @@
-export async function request(path, body, onEvent) {
+export async function request(path, body, onEvent, signal) {
   const key = "trace-session-v1";
   let token = localStorage.getItem(key);
   if (!token) {
@@ -15,7 +15,7 @@ export async function request(path, body, onEvent) {
       "Content-Type": "application/json",
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(130000),
+    signal: signal || AbortSignal.timeout(130000),
     credentials: "omit",
     cache: "no-store",
   });
