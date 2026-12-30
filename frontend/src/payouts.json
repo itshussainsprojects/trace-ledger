@@ -1,0 +1,29 @@
+[
+  {
+    "id": "TR-8042",
+    "city": "Lisbon",
+    "amount": 128450,
+    "ref": "SEPA-9041",
+    "receipt": "SEPA-9041",
+    "paid": 128450,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-8039",
+    "city": "Porto",
+    "amount": 76500,
+    "ref": "SEPA-9006",
+    "receipt": "SEPA-9006",
+    "paid": 75600,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-8011",
+    "city": "Berlin",
+    "amount": 219000,
+    "ref": "SEPA-8915",
+    "receipt": "SEPA-8915",
+    "paid": 219000,
+    "status": "RETURNED"
+  }
+]
