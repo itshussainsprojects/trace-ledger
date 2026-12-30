@@ -1,16 +1,16 @@
 # ![Trace Ledger — SEPA payout investigations](docs/figures/cover.svg)
 
-**[Open the case queue](https://vladislav77777.github.io/trace-ledger/)** · [Earlier walkthrough (29s)](https://vladislav77777.github.io/trace-ledger/video.html) · [Architecture](#architecture) · [Run locally](#run-locally)
+**[Open the case queue](https://vladislav77777.github.io/trace-ledger/)** · [Watch Temporal recovery (40s)](https://vladislav77777.github.io/trace-ledger/video.html) · [Architecture](#architecture) · [Run locally](#run-locally)
 
 A driver in Porto is missing **€765**. The bank says the transfer settled. Would you send it again?
 
 Trace Ledger brings the wallet debit, bank statement and agent findings into one view. The operator decides whether to reconcile the records or escalate the case.
 
-[![Play Trace Ledger demo · Investigating a €9 payout discrepancy (29 seconds)](docs/video-cover.png)](https://vladislav77777.github.io/trace-ledger/video.html)
+[![Play Trace Ledger demo · Five agents and a failed bank lookup (40 seconds)](docs/video-cover.png)](https://vladislav77777.github.io/trace-ledger/video.html)
 
-The video and screenshot show the earlier three-agent review. [Try the live recovery demo](#reproduce-a-failure) for the current workflow.
+The first bank lookup fails. [Jump to the retry](https://vladislav77777.github.io/trace-ledger/video.html?t=17) to see the second attempt in Temporal history. The same run continues to operator review. [Reproduce the failure](#reproduce-a-failure).
 
-[Download MP4](https://vladislav77777.github.io/trace-ledger/walkthrough.mp4) · [Full screenshot](preview.png)
+[Download MP4](https://vladislav77777.github.io/trace-ledger/walkthrough.mp4?v=recovery1) · [Full screenshot](preview.png)
 
 ## Why the Porto case stays open
 
