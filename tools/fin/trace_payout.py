@@ -11,7 +11,11 @@ def trace_payout(args: dict) -> dict:
             result = subprocess.run(
                 [
                     "java",
-                    str(base / "Reconcile.java"),
+                    *(
+                        ["-cp", str(base), "Reconcile"]
+                        if (base / "Reconcile.class").exists()
+                        else [str(base / "Reconcile.java")]
+                    ),
                     str(row["amount"]),
                     str(row["paid"]),
                     row["ref"],
@@ -25,4 +29,3 @@ def trace_payout(args: dict) -> dict:
             )
             return {**row, "recommendation": result.stdout.strip()}
     return {"error": "Unknown transfer ID"}
-

@@ -283,21 +283,57 @@ body:has(.trace) {
     font-size: 17px;
     margin-top: 3px;
   }
+
+  .analysis,
   .decision {
-    background: #f2f6ff;
+    padding: 20px 0;
+    margin: 0;
+    border-bottom: 1px solid var(--edge);
+  }
+  .analysis p {
+    margin: 5px 0;
+    color: #374861;
+  }
+  .analysis small {
+    color: var(--muted);
+  }
+  [role="status"] {
+    font-size: 14px;
+    color: var(--blue);
+  }
+  [role="alert"] {
+    color: #a73516;
+  }
+  .facts {
+    gap: 7%;
+    border-block: 1px solid var(--edge);
+    padding: 17px 0;
+  }
+  .facts b {
+    font-weight: 600;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  .cases button[aria-current="true"] {
+    border: 0;
     border-left: 3px solid var(--blue);
-    padding: 20px 22px;
-    margin: 28px 0 34px;
-    border-radius: 0 8px 8px 0;
+    border-radius: 0;
   }
-  .d4 {
-    background: #effaf6;
-    border-color: #079764;
+  .status {
+    background: none;
+    padding: 2px 0;
   }
-  .d5,
-  .d2 {
-    background: #fff7ed;
-    border-color: #de771a;
+  .heading {
+    justify-content: space-between;
+  }
+  .decision h2,
+  .analysis h2 {
+    font-size: 16px;
+  }
+  header small {
+    font-weight: 500;
+    background: none;
   }
   .decision p {
     margin: 6px 0 16px;
@@ -427,13 +463,54 @@ body:has(.trace) {
       font-size: 15px;
     }
     .decision {
-      padding: 14px;
-      margin: 16px 0 24px;
+      padding: 14px 0;
     }
     th,
     td {
       font-size: 12px;
       padding: 10px 5px;
     }
+  }
+}
+
+.trace {
+  .compare {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #116846;
+  }
+  .compare h2 {
+    color: var(--ink);
+  }
+  .compare label {
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .compare input {
+    margin: 0;
+    width: auto;
+  }
+  .pass {
+    color: #116846;
+  }
+  .exception {
+    color: #b03b18;
+  }
+  th:last-child,
+  td:last-child {
+    padding-left: 0;
+    width: 25px;
+  }
+  .facts b {
+    font-variant-numeric: tabular-nums;
+  }
+  [role="status"] {
+    border-left: 2px solid var(--blue);
+    padding-left: 10px;
   }
 }

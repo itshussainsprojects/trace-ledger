@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import { request } from "./ledger";
+import React, { useEffect, useState } from "react";
 import cases from "../payouts.json";
 import "./trace.css";
 const euro = (n) =>
@@ -6,7 +7,7 @@ const euro = (n) =>
 const stages = [
   "Reported",
   "Ledger read",
-  "Interrupted",
+  "Paused",
   "Review",
   "Reconciled",
   "Escalated",
@@ -18,29 +19,53 @@ export default function Trace() {
       cases.findIndex((x) => x.id === localStorage.getItem("trace-selected")),
     ),
   );
-  const [data, set] = useState(() =>
-    JSON.parse(localStorage.getItem("trace-v1") || "{}"),
+
+  const [differences, filterEvidence] = useState(false);
+  const [data, set] = useState({});
+  const [busy, wait] = useState("Loading cases…");
+  const [failure, fail] = useState("");
+  const [local, store] = useState(() =>
+    JSON.parse(localStorage.getItem("trace-private") || "{}"),
   );
   const c = cases[i],
-    s = data[c.id]?.stage || 0,
-    log = data[c.id]?.log || [];
-  const match =
-    c.amount === c.paid && c.ref === c.receipt && c.status === "SETTLED";
-  function go(stage, label) {
-    const next = {
-      ...data,
-      [c.id]: {
-        stage,
-        log:
-          stage || label
-            ? [...log, { time: new Date().toISOString().slice(11, 19), label }]
-            : [],
-      },
-    };
-    localStorage.setItem("trace-v1", JSON.stringify(next));
-    set(next);
+    record = data[c.id] || {},
+    s = record.stage || 0,
+    agent = record.agent;
+  const log = [...(record.log || []), ...(local[c.id] || [])].sort((a, b) =>
+    a.time.localeCompare(b.time),
+  );
+  const match = record.recommendation === "RECONCILE";
+  async function go(stage) {
+    if (stage === 3)
+      wait("Comparing the statement and running Qwen. Allow up to a minute…");
+    else wait("Updating case…");
+    fail("");
+    try {
+      const snapshot = await request(
+        "cases",
+        stage === undefined
+          ? undefined
+          : { case: c.id, stage, version: record.version || 0 },
+      );
+      set(snapshot);
+      if (stage === 0) {
+        saveLocal([]);
+        filterEvidence(false);
+      }
+    } catch (e) {
+      fail(e.message);
+    } finally {
+      wait("");
+    }
   }
-
+  useEffect(() => {
+    go();
+  }, []);
+  function saveLocal(items) {
+    const next = { ...local, [c.id]: items };
+    store(next);
+    localStorage.setItem("trace-private", JSON.stringify(next));
+  }
   const [filter, select] = useState("All"),
     [query, search] = useState("");
   const [notes, save] = useState({});
@@ -68,8 +93,7 @@ export default function Trace() {
         <a href="https://github.com/vladislav77777/trace-ledger">
           Source code ↗
         </a>
-        <small>Sandbox</small>
-        <strong>VG</strong>
+        <small>Sandbox · EUR</small>
       </header>
       <div className="desk">
         <nav aria-label="Cases">
@@ -98,8 +122,10 @@ export default function Trace() {
             {visible.map((x) => (
               <button
                 key={x.id}
+                disabled={!!busy}
                 aria-current={x.id === c.id}
                 onClick={() => {
+                  filterEvidence(false);
                   pick(cases.indexOf(x));
                   localStorage.setItem("trace-selected", x.id);
                 }}
@@ -122,11 +148,11 @@ export default function Trace() {
             <code>{c.id}</code>
             {status(s)}
           </div>
-          <h1>Missing driver payout</h1>
+          <h1>{c.city} / Driver payout</h1>
           <div className="facts">
             {[
               ["Reported amount", euro(c.amount)],
-              ["Market", c.city],
+              ["Issue", "Missing credit"],
               ["Payment rail", "SEPA"],
             ].map(([k, v]) => (
               <div key={k}>
@@ -135,131 +161,167 @@ export default function Trace() {
               </div>
             ))}
           </div>
-          <section className={"decision d" + s} aria-live="polite">
-            <h2>
-              {
-                [
-                  "Verify the debit",
-                  "Trace the settlement",
-                  "Worker interrupted",
-                  match ? "Settlement confirmed" : "Manual review required",
-                  "Reconciled",
-                  "Escalated to operations",
-                ][s]
-              }
-            </h2>
-            <p aria-live="polite">
-              {
-                [
-                  "The driver hasn’t received the payout. Check the debit before requesting a bank trace.",
-                  "Debit found. The settlement callback is missing. Compare against the bank statement.",
-                  "Worker stopped. The ledger checkpoint is safe.",
-                  match
-                    ? "Reference and amount match a settled payment. Repair the local status without sending money again."
-                    : c.status === "RETURNED"
-                      ? "The bank returned this transfer. Escalate for beneficiary verification."
-                      : "The statement amount differs from the ledger. Escalate for manual review.",
-                  "Local status repaired. No second payout issued.",
-                  "Handed to payment operations. No funds moved.",
-                ][s]
-              }
-            </p>
-            {!s && (
-              <button
-                onClick={() => go(1, "Ledger debit found · checkpoint saved")}
-              >
-                Investigate →
-              </button>
-            )}
-            {s === 1 && (
-              <>
-                <button onClick={() => go(3, "Statement compared")}>
-                  Check statement →
-                </button>
-                <button
-                  className="quiet"
-                  onClick={() => go(2, "Worker interrupted")}
-                >
-                  Simulate crash
-                </button>
-              </>
-            )}
-            {s === 2 && (
-              <button
-                onClick={() =>
-                  go(3, "Resumed from checkpoint · statement compared")
-                }
-              >
-                Resume worker →
-              </button>
-            )}
-            {s === 3 && (
-              <>
-                {match && (
-                  <button
-                    onClick={() => go(4, "Operator approved reconciliation")}
-                  >
-                    Approve reconciliation
-                  </button>
-                )}
-                <button
-                  className={match ? "quiet" : ""}
-                  onClick={() => go(5, "Operator escalated case")}
-                >
-                  Escalate
-                </button>
-              </>
-            )}
-            {s >= 4 && (
-              <button className="quiet" onClick={() => go(0, null)}>
-                Reset case
-              </button>
-            )}
-          </section>
-          <h2>Payment evidence</h2>
+          <div className="compare">
+            <h2>Payment evidence</h2>
+            {s >= 3 &&
+              (!match ? (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={differences}
+                    onChange={(e) => filterEvidence(e.target.checked)}
+                  />{" "}
+                  Only exceptions
+                </label>
+              ) : (
+                <span>3 checks passed</span>
+              ))}
+          </div>
           <table>
             <thead>
               <tr>
                 <th>Field</th>
                 <th>Wallet ledger</th>
                 <th>Bank statement</th>
+                <th aria-label="Result"></th>
               </tr>
             </thead>
             <tbody>
               {[
-                ["Reference", c.ref, c.receipt],
-                ["Amount", euro(c.amount), euro(c.paid)],
+                ["Reference", record.ref, record.receipt],
+                ["Amount", euro(record.amount), euro(record.paid)],
                 [
                   "Status",
                   "Debited",
-                  c.status === "SETTLED" ? "Settled" : "Returned",
+                  record.status === "SETTLED" ? "Settled" : "Returned",
                 ],
-              ].map(([field, a, b]) => (
-                <tr key={field}>
-                  <td>{field}</td>
-                  <td>{s ? a : "—"}</td>
-                  <td
-                    className={
-                      s >= 3 &&
-                      (field === "Status" ? b === "Returned" : a !== b)
-                        ? "problem"
-                        : ""
-                    }
-                  >
-                    {s >= 3 ? b : "—"}
-                  </td>
-                </tr>
-              ))}
+              ]
+                .filter(
+                  ([field, a, b]) =>
+                    !differences ||
+                    match ||
+                    s < 3 ||
+                    (field === "Status" ? b === "Returned" : a !== b),
+                )
+                .map(([field, a, b]) => (
+                  <tr key={field}>
+                    <td>{field}</td>
+                    <td>{s ? a : "—"}</td>
+                    <td
+                      className={
+                        s >= 3 &&
+                        (field === "Status" ? b === "Returned" : a !== b)
+                          ? "problem"
+                          : ""
+                      }
+                    >
+                      {s >= 3 ? b : "—"}
+                    </td>
+                    <td>
+                      {s >= 3 &&
+                        ((field === "Status" ? b === "Returned" : a !== b) ? (
+                          <b className="exception" aria-label="Exception">
+                            !
+                          </b>
+                        ) : (
+                          <b className="pass" aria-label="Matched">
+                            ✓
+                          </b>
+                        ))}
+                    </td>
+                  </tr>
+                ))}
             </tbody>
           </table>
+
+          {agent && (
+            <section className="analysis">
+              <h2>{agent.tool}</h2>
+              <p>{agent.finding}</p>
+              <p>
+                <b>Suggested check</b>　{agent.advice}
+              </p>
+              <small>
+                {agent.model} · {agent.seconds}s
+              </small>
+            </section>
+          )}
+          <section className="decision" aria-live="polite">
+            <h2>
+              {
+                [
+                  "Verify the debit",
+                  "Trace the settlement",
+                  "Investigation paused",
+                  match ? "Settlement confirmed" : "Manual review required",
+                  "Reconciled",
+                  "Escalated to operations",
+                ][s]
+              }
+            </h2>
+            <p>
+              {
+                [
+                  "The driver reports a debit without a credit. Start with a wallet lookup.",
+                  "The debit is on file. The settlement callback is missing. Compare the bank statement now or pause at this checkpoint.",
+                  "The checkpoint is saved on the server. You can refresh before resuming.",
+                  match
+                    ? "Reference and amount match. Repair the ledger status without resending the payout."
+                    : record.status === "RETURNED"
+                      ? "Payment returned. Verify beneficiary details."
+                      : "Amount mismatch. Reconciliation blocked.",
+                  "Ledger status repaired. No second payout issued.",
+                  "Handed to payment operations. No funds moved.",
+                ][s]
+              }
+            </p>
+            {busy ? (
+              <div role="status">{busy}</div>
+            ) : failure ? (
+              <>
+                <p role="alert">{failure}</p>
+                <button onClick={() => go()}>Reload cases</button>
+              </>
+            ) : (
+              <>
+                {s === 0 && <button onClick={() => go(1)}>Investigate</button>}
+                {s === 1 && (
+                  <>
+                    <button onClick={() => go(3)}>Check statement</button>
+                    <button className="quiet" onClick={() => go(2)}>
+                      Pause case
+                    </button>
+                  </>
+                )}
+                {s === 2 && (
+                  <button onClick={() => go(3)}>Resume investigation</button>
+                )}
+                {s === 3 && (
+                  <>
+                    {match && (
+                      <button onClick={() => go(4)}>
+                        Approve reconciliation
+                      </button>
+                    )}
+                    <button
+                      className={match ? "quiet" : ""}
+                      onClick={() => go(5)}
+                    >
+                      Escalate
+                    </button>
+                  </>
+                )}
+                {s >= 4 && (
+                  <button className="quiet" onClick={() => go(0)}>
+                    Reset case
+                  </button>
+                )}
+              </>
+            )}
+          </section>
           <p className="hint">
-            {s === 0
-              ? "Investigation starts with a read-only wallet lookup."
-              : s === 1
-                ? "To test recovery, simulate a crash and refresh the page."
-                : s === 2
-                  ? "Reload this page to verify the checkpoint, then resume."
-                  : "Statement entries are compared in EUR cents."}
+            Synthetic transfers · Records expire after 24 hours of inactivity.
+            Only an operator can close a case.
           </p>
         </main>
         <aside>
@@ -269,7 +331,7 @@ export default function Trace() {
           <ol>
             {[...log].reverse().map((l, j) => (
               <li key={j}>
-                <time>{l.time}</time>
+                <time>{l.time.slice(11, 19)}</time>
                 {l.label}
               </li>
             ))}
@@ -280,16 +342,22 @@ export default function Trace() {
               e.preventDefault();
               const note = notes[c.id]?.trim();
               if (note) {
-                go(s, "VG · " + note);
+                saveLocal([
+                  ...(local[c.id] || []),
+                  {
+                    time: new Date().toISOString(),
+                    label: "Private · " + note,
+                  },
+                ]);
                 save({ ...notes, [c.id]: "" });
               }
             }}
           >
             <label>
-              Internal note
+              Private note
               <textarea
                 maxLength={500}
-                placeholder="Add context for the next operator…"
+                placeholder="Write a note for this device…"
                 value={notes[c.id] || ""}
                 onChange={(e) => save({ ...notes, [c.id]: e.target.value })}
               />
@@ -297,8 +365,8 @@ export default function Trace() {
             <button disabled={!notes[c.id]?.trim()}>Add note</button>
           </form>
           <p className="hint">
-            Synthetic cases. Activity stays in this browser. Resetting a case
-            clears its history.
+            Notes stay on this device. Resetting a case clears its history and
+            notes.
           </p>
         </aside>
       </div>
