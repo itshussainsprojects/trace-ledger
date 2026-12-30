@@ -2,13 +2,15 @@
   "name": "trace-preview",
   "private": true,
   "scripts": {
-    "build": "esbuild index.jsx --bundle --alias:react=./node_modules/react --minify --outfile=../docs/app.js --legal-comments=linked --alias:react-dom=./node_modules/react-dom --alias:@headlessui/react=./node_modules/@headlessui/react --loader:.woff2=file"
+    "build": "esbuild index.jsx --bundle --alias:react=./node_modules/react --minify --outfile=../docs/app.js --legal-comments=linked --alias:react-dom=./node_modules/react-dom --alias:@headlessui/react=./node_modules/@headlessui/react --loader:.woff2=file --alias:lucide-react=./node_modules/lucide-react --alias:react-resizable-panels=./node_modules/react-resizable-panels"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "@headlessui/react": "2.2.9",
     "esbuild": "0.25.12",
+    "lucide-react": "0.542.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "react-resizable-panels": "2.1.9"
   }
 }

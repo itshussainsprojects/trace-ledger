@@ -1,4 +1,4 @@
-export async function request(path, body) {
+export async function request(path, body, onEvent) {
   const key = "trace-session-v1";
   let token = localStorage.getItem(key);
   if (!token) {
@@ -10,6 +10,7 @@ export async function request(path, body) {
   const res = await fetch("https://ops.2-29-54-110.sslip.io/trace/" + path, {
     method: body ? "POST" : "GET",
     headers: {
+      Accept: onEvent ? "text/event-stream" : "application/json",
       Authorization: "Bearer " + token,
       "Content-Type": "application/json",
     },
@@ -25,6 +26,32 @@ export async function request(path, body) {
         ? info.detail
         : "Server check failed. Review the inputs or try again.",
     );
+  }
+  if (
+    onEvent &&
+    res.body &&
+    res.headers.get("content-type")?.includes("text/event-stream")
+  ) {
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) throw Error("Review interrupted. Reload before retrying.");
+        buffer += value;
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          const event = JSON.parse(line.slice(6));
+          if (event.error) throw Error(event.error);
+          if (event.result) return event.result;
+          onEvent(event);
+        }
+      }
+    } finally {
+      await reader.cancel();
+    }
   }
   return res.json();
 }

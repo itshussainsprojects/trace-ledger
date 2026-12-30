@@ -2,29 +2,34 @@
 
 A driver reports that €765 went out of their wallet and never reached their bank account. You look up the transfer and the bank says it settled. Can you close the case?
 
-[Open Trace Ledger](https://vladislav77777.github.io/trace-ledger/) and select **Porto**. Click **Investigate**, then **Check statement**. The reference is the same in both systems, but the bank settled €756. Select **Only exceptions** to see the €9 difference. The case has to go to payment operations.
+[Open Trace Ledger](https://vladislav77777.github.io/trace-ledger/) and select **TR-8039** in Porto. Click **Investigate**, then **Check statement**. The reference is the same in both systems, but the bank settled €756. Open **Compare records** and select **Differences only** to see the €9 difference. The case has to go to payment operations.
 
-[![Porto transfer showing a €765 wallet debit and a €756 bank entry](preview.png)](https://vladislav77777.github.io/trace-ledger/)
+[![Play Trace Ledger demo · Investigating a €9 payout discrepancy (29 seconds)](docs/video-cover.png)](https://vladislav77777.github.io/trace-ledger/video.html)
+
+[Watch the 29-second walkthrough](https://vladislav77777.github.io/trace-ledger/video.html) · [MP4](https://vladislav77777.github.io/trace-ledger/walkthrough.mp4) · [Screenshot](preview.png)
 
 I built this example around a problem with retrying payments. If the bank has already paid the driver and the callback went missing, sending the money again could pay them twice. The operator needs a way to repair the record without initiating another transfer.
 
 ## What happens when you investigate?
 
-The three cases come from [a small JSON file](frontend/src/payouts.json). Click the wallet, transfer or bank icon to inspect the corresponding record.
+The queue contains [60 synthetic reports from 20 cities](frontend/src/payouts.json). Search by transfer ID or city and sort by amount to triage the largest debits. Click the wallet, transfer or bank icon to inspect the corresponding record.
 
 | Transfer | What the bank reports | What you can do |
 | --- | --- | --- |
 | Lisbon · TR-8042 | Settled for the full €1,284.50 | Reconcile the record or escalate |
 | Porto · TR-8039 | Settled for €9 less than the debit | Escalate |
+| Madrid · TR-7999 | Correct amount, different bank reference | Escalate |
 | Berlin · TR-8011 | Returned, even though the amounts match | Escalate |
 
-The [React client](frontend/src/pages/Trace.jsx) sends the transfer ID, requested stage and last known case version to [FastAPI](demo/server.py). The server checks the transition and looks up the debit. Try **Pause case** after the first lookup, refresh the page, then resume. The checkpoint lives in SQLite. An update from a stale browser tab gets an HTTP 409.
+The [React client](frontend/src/pages/Trace.jsx) sends the transfer ID, requested stage and last known case version to [FastAPI](demo/server.py). The server checks the transition and looks up the debit. Try **Pause** after the first lookup, refresh the page, then resume. The checkpoint lives in SQLite. An update from a stale browser tab gets an HTTP 409.
 
 The statement check calls [Reconcile.java](tools/fin/Reconcile.java) through the same [Python handler](tools/fin/trace_payout.py) used by the Temporal example. Reconciliation requires a matching reference, matching amounts in cents and a settled payment.
 
 ### Where does the model come in?
 
-Qwen 2.5 1.5B gets a short description of the discrepancy and chooses a check. The server runs that check against the statement, then asks the model for a follow-up based on the result. The interface shows the finding and the suggestion separately. Only the operator can close a case. The API checks the Java result before allowing reconciliation.
+Three [agents](demo/server.py) share one Qwen 2.5 1.5B instance. Ledger chooses a comparison and sends the result to Bank. Bank receives that evidence and picks a different check. Case lead receives both reports and the Java verdict, then chooses a follow-up from the allowed actions. Java always checks all three fields independently of the model. Only the operator can close the case.
+
+During **Check statement**, the [stream](demo/agents.py) shows the active assignment and each completed handoff. Select a role to filter incoming and outgoing messages. Expand a message to inspect the tool result. The saved case includes the same handoffs, so the review survives a page reload.
 
 The demo uses synthetic transactions. It has no connection to a bank. **Export case JSON** downloads the recorded evidence and activity. Private notes stay in your browser and are excluded from the export. Sessions expire 24 hours after the last write and may be evicted earlier at capacity.
 
@@ -60,3 +65,7 @@ pnpm --ignore-workspace run build
 Serve `docs/` at `http://localhost:5173` so the API can validate the browser origin. For example, run `python -m http.server 5173 --bind 127.0.0.1 --directory docs` from the repository root.
 
 [Vladislav Grigorev](https://vladislav77777.github.io/) · [MIT license](LICENSE)
+
+### Shared server limits
+
+Each review makes at most three sequential inference calls. The hosted demos share one model slot. Before each call the runtime samples host CPU idle time for half a second and checks available memory. Below 25% idle CPU or 850,000 kB available, the review stops and can be retried. The browser requests a private event stream on the same POST endpoint. Ordinary JSON clients receive the completed result.

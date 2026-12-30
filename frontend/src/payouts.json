@@ -25,5 +25,518 @@
     "receipt": "SEPA-8915",
     "paid": 219000,
     "status": "RETURNED"
+  },
+  {
+    "id": "TR-8002",
+    "city": "Hamburg",
+    "amount": 35943,
+    "ref": "SEPA-8991",
+    "receipt": "SEPA-8991",
+    "paid": 35943,
+    "status": "RETURNED"
+  },
+  {
+    "id": "TR-7999",
+    "city": "Madrid",
+    "amount": 173924,
+    "ref": "SEPA-8988",
+    "receipt": "SEPA-8988X",
+    "paid": 173924,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7996",
+    "city": "Paris",
+    "amount": 311905,
+    "ref": "SEPA-8985",
+    "receipt": "SEPA-8985",
+    "paid": 311905,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7993",
+    "city": "Vienna",
+    "amount": 59886,
+    "ref": "SEPA-8982",
+    "receipt": "SEPA-8982",
+    "paid": 59886,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7990",
+    "city": "Munich",
+    "amount": 197867,
+    "ref": "SEPA-8979",
+    "receipt": "SEPA-8979",
+    "paid": 197867,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7987",
+    "city": "Rome",
+    "amount": 335848,
+    "ref": "SEPA-8976",
+    "receipt": "SEPA-8976",
+    "paid": 334348,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7984",
+    "city": "Milan",
+    "amount": 83829,
+    "ref": "SEPA-8973",
+    "receipt": "SEPA-8973",
+    "paid": 84179,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7981",
+    "city": "Lyon",
+    "amount": 221810,
+    "ref": "SEPA-8970",
+    "receipt": "SEPA-8970",
+    "paid": 221810,
+    "status": "RETURNED"
+  },
+  {
+    "id": "TR-7978",
+    "city": "Barcelona",
+    "amount": 359791,
+    "ref": "SEPA-8967",
+    "receipt": "SEPA-8967X",
+    "paid": 359791,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7975",
+    "city": "Frankfurt",
+    "amount": 107772,
+    "ref": "SEPA-8964",
+    "receipt": "SEPA-8964",
+    "paid": 107772,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7972",
+    "city": "Rotterdam",
+    "amount": 245753,
+    "ref": "SEPA-8961",
+    "receipt": "SEPA-8961",
+    "paid": 245753,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7969",
+    "city": "Dublin",
+    "amount": 383734,
+    "ref": "SEPA-8958",
+    "receipt": "SEPA-8958",
+    "paid": 383734,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7966",
+    "city": "Brussels",
+    "amount": 131715,
+    "ref": "SEPA-8955",
+    "receipt": "SEPA-8955",
+    "paid": 130215,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7963",
+    "city": "Tallinn",
+    "amount": 269696,
+    "ref": "SEPA-8952",
+    "receipt": "SEPA-8952",
+    "paid": 270046,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7960",
+    "city": "Helsinki",
+    "amount": 17677,
+    "ref": "SEPA-8949",
+    "receipt": "SEPA-8949",
+    "paid": 17677,
+    "status": "RETURNED"
+  },
+  {
+    "id": "TR-7957",
+    "city": "Prague",
+    "amount": 155658,
+    "ref": "SEPA-8946",
+    "receipt": "SEPA-8946X",
+    "paid": 155658,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7954",
+    "city": "Warsaw",
+    "amount": 293639,
+    "ref": "SEPA-8943",
+    "receipt": "SEPA-8943",
+    "paid": 293639,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7951",
+    "city": "Lisbon",
+    "amount": 41620,
+    "ref": "SEPA-8940",
+    "receipt": "SEPA-8940",
+    "paid": 41620,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7948",
+    "city": "Porto",
+    "amount": 179601,
+    "ref": "SEPA-8937",
+    "receipt": "SEPA-8937",
+    "paid": 179601,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7945",
+    "city": "Berlin",
+    "amount": 317582,
+    "ref": "SEPA-8934",
+    "receipt": "SEPA-8934",
+    "paid": 316082,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7942",
+    "city": "Hamburg",
+    "amount": 65563,
+    "ref": "SEPA-8931",
+    "receipt": "SEPA-8931",
+    "paid": 65913,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7939",
+    "city": "Madrid",
+    "amount": 203544,
+    "ref": "SEPA-8928",
+    "receipt": "SEPA-8928",
+    "paid": 203544,
+    "status": "RETURNED"
+  },
+  {
+    "id": "TR-7936",
+    "city": "Paris",
+    "amount": 341525,
+    "ref": "SEPA-8925",
+    "receipt": "SEPA-8925X",
+    "paid": 341525,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7933",
+    "city": "Vienna",
+    "amount": 89506,
+    "ref": "SEPA-8922",
+    "receipt": "SEPA-8922",
+    "paid": 89506,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7930",
+    "city": "Munich",
+    "amount": 227487,
+    "ref": "SEPA-8919",
+    "receipt": "SEPA-8919",
+    "paid": 227487,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7927",
+    "city": "Rome",
+    "amount": 365468,
+    "ref": "SEPA-8916",
+    "receipt": "SEPA-8916",
+    "paid": 365468,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7924",
+    "city": "Milan",
+    "amount": 113449,
+    "ref": "SEPA-8913",
+    "receipt": "SEPA-8913",
+    "paid": 111949,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7921",
+    "city": "Lyon",
+    "amount": 251430,
+    "ref": "SEPA-8910",
+    "receipt": "SEPA-8910",
+    "paid": 251780,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7918",
+    "city": "Barcelona",
+    "amount": 389411,
+    "ref": "SEPA-8907",
+    "receipt": "SEPA-8907",
+    "paid": 389411,
+    "status": "RETURNED"
+  },
+  {
+    "id": "TR-7915",
+    "city": "Frankfurt",
+    "amount": 137392,
+    "ref": "SEPA-8904",
+    "receipt": "SEPA-8904X",
+    "paid": 137392,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7912",
+    "city": "Rotterdam",
+    "amount": 275373,
+    "ref": "SEPA-8901",
+    "receipt": "SEPA-8901",
+    "paid": 275373,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7909",
+    "city": "Dublin",
+    "amount": 23354,
+    "ref": "SEPA-8898",
+    "receipt": "SEPA-8898",
+    "paid": 23354,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7906",
+    "city": "Brussels",
+    "amount": 161335,
+    "ref": "SEPA-8895",
+    "receipt": "SEPA-8895",
+    "paid": 161335,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7903",
+    "city": "Tallinn",
+    "amount": 299316,
+    "ref": "SEPA-8892",
+    "receipt": "SEPA-8892",
+    "paid": 297816,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7900",
+    "city": "Helsinki",
+    "amount": 47297,
+    "ref": "SEPA-8889",
+    "receipt": "SEPA-8889",
+    "paid": 47647,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7897",
+    "city": "Prague",
+    "amount": 185278,
+    "ref": "SEPA-8886",
+    "receipt": "SEPA-8886",
+    "paid": 185278,
+    "status": "RETURNED"
+  },
+  {
+    "id": "TR-7894",
+    "city": "Warsaw",
+    "amount": 323259,
+    "ref": "SEPA-8883",
+    "receipt": "SEPA-8883X",
+    "paid": 323259,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7891",
+    "city": "Lisbon",
+    "amount": 71240,
+    "ref": "SEPA-8880",
+    "receipt": "SEPA-8880",
+    "paid": 71240,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7888",
+    "city": "Porto",
+    "amount": 209221,
+    "ref": "SEPA-8877",
+    "receipt": "SEPA-8877",
+    "paid": 209221,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7885",
+    "city": "Berlin",
+    "amount": 347202,
+    "ref": "SEPA-8874",
+    "receipt": "SEPA-8874",
+    "paid": 347202,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7882",
+    "city": "Hamburg",
+    "amount": 95183,
+    "ref": "SEPA-8871",
+    "receipt": "SEPA-8871",
+    "paid": 93683,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7879",
+    "city": "Madrid",
+    "amount": 233164,
+    "ref": "SEPA-8868",
+    "receipt": "SEPA-8868",
+    "paid": 233514,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7876",
+    "city": "Paris",
+    "amount": 371145,
+    "ref": "SEPA-8865",
+    "receipt": "SEPA-8865",
+    "paid": 371145,
+    "status": "RETURNED"
+  },
+  {
+    "id": "TR-7873",
+    "city": "Vienna",
+    "amount": 119126,
+    "ref": "SEPA-8862",
+    "receipt": "SEPA-8862X",
+    "paid": 119126,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7870",
+    "city": "Munich",
+    "amount": 257107,
+    "ref": "SEPA-8859",
+    "receipt": "SEPA-8859",
+    "paid": 257107,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7867",
+    "city": "Rome",
+    "amount": 395088,
+    "ref": "SEPA-8856",
+    "receipt": "SEPA-8856",
+    "paid": 395088,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7864",
+    "city": "Milan",
+    "amount": 143069,
+    "ref": "SEPA-8853",
+    "receipt": "SEPA-8853",
+    "paid": 143069,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7861",
+    "city": "Lyon",
+    "amount": 281050,
+    "ref": "SEPA-8850",
+    "receipt": "SEPA-8850",
+    "paid": 279550,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7858",
+    "city": "Barcelona",
+    "amount": 29031,
+    "ref": "SEPA-8847",
+    "receipt": "SEPA-8847",
+    "paid": 29381,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7855",
+    "city": "Frankfurt",
+    "amount": 167012,
+    "ref": "SEPA-8844",
+    "receipt": "SEPA-8844",
+    "paid": 167012,
+    "status": "RETURNED"
+  },
+  {
+    "id": "TR-7852",
+    "city": "Rotterdam",
+    "amount": 304993,
+    "ref": "SEPA-8841",
+    "receipt": "SEPA-8841X",
+    "paid": 304993,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7849",
+    "city": "Dublin",
+    "amount": 52974,
+    "ref": "SEPA-8838",
+    "receipt": "SEPA-8838",
+    "paid": 52974,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7846",
+    "city": "Brussels",
+    "amount": 190955,
+    "ref": "SEPA-8835",
+    "receipt": "SEPA-8835",
+    "paid": 190955,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7843",
+    "city": "Tallinn",
+    "amount": 328936,
+    "ref": "SEPA-8832",
+    "receipt": "SEPA-8832",
+    "paid": 328936,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7840",
+    "city": "Helsinki",
+    "amount": 76917,
+    "ref": "SEPA-8829",
+    "receipt": "SEPA-8829",
+    "paid": 75417,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7837",
+    "city": "Prague",
+    "amount": 214898,
+    "ref": "SEPA-8826",
+    "receipt": "SEPA-8826",
+    "paid": 215248,
+    "status": "SETTLED"
+  },
+  {
+    "id": "TR-7834",
+    "city": "Warsaw",
+    "amount": 352879,
+    "ref": "SEPA-8823",
+    "receipt": "SEPA-8823",
+    "paid": 352879,
+    "status": "RETURNED"
   }
 ]

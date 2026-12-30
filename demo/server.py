@@ -16,6 +16,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
+from demo.agents import Agent, Team, stream
 from tools.fin.trace_payout import trace_payout
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -117,28 +118,98 @@ async def infer(prompt, grammar, limit):
         ) from exc
 
 
-async def investigate(question, tools):
-    # The model can only select a read-only tool. No file names or user text enter the prompt.
+async def decide(prompt, options):
+    grammar = "root ::= " + " | ".join(json.dumps(k) for k in options)
+    key, tokens, model = await infer(prompt, grammar, 2)
+    if key not in options:
+        raise HTTPException(503, "Invalid agent decision. Retry.")
+    return key, tokens, model
+
+
+ledger_agent = Agent("Ledger", "Choose the wallet evidence to send to Bank.")
+bank_agent = Agent("Bank", "Cross-check the ledger with a different statement field.")
+review_agent = Agent("Case lead", "Choose the operator's next action.")
+
+
+async def investigate(row, recommendation, emit=lambda event: None):
     started = time.monotonic()
-    menu = " ".join(f"{letter}: {entry[0]}" for letter, entry in tools.items())
-    choice, count, model = await infer(
-        f"{question} Pick one check. {menu}", 'root ::= "A" | "B"', 2
+    team = Team(decide, emit)
+    debit = row["amount"]
+    ref = row["ref"]
+    team.send(
+        "Intake", "Ledger", "Wallet debit", f"{row['id']} · EUR {debit / 100:.2f}"
     )
-    if choice not in tools:
-        raise HTTPException(503, "No valid tool selected.")
-    name, run = tools[choice]
-    evidence = run()
-    advice, tokens, _ = await infer(
-        f"{question} {evidence} Give the operator one concrete next check in ten words. No numbers.",
-        r'root ::= [A-Z] [a-zA-Z ,\-]{2,94} "."',
-        40,
+
+    def evidence(text):
+        return text, text
+
+    first, wallet = await ledger_agent.run(
+        team,
+        "Bank",
+        f"Missing EUR {debit / 100:.2f}. Wallet {ref}.",
+        {
+            "A": (
+                "Compare amounts",
+                lambda: evidence(
+                    f"Bank variance EUR {(row['paid'] - debit) / 100:+.2f}"
+                ),
+            ),
+            "B": (
+                "Trace reference",
+                lambda: evidence(f"Wallet {ref} / bank {row['receipt']}"),
+            ),
+        },
+    )
+    checks = {
+        "A": ("Check settlement", lambda: evidence(f"Bank status {row['status']}")),
+        "B": (
+            "Trace reference",
+            lambda: evidence(f"Wallet {ref} / bank {row['receipt']}"),
+        )
+        if first == "A"
+        else (
+            "Compare amounts",
+            lambda: evidence(f"Bank variance EUR {(row['paid'] - debit) / 100:+.2f}"),
+        ),
+    }
+    _, statement = await bank_agent.run(
+        team,
+        "Case lead",
+        f"Ledger reports {wallet}. Bank status {row['status']}.",
+        checks,
+    )
+    issues = []
+    if row["status"] == "RETURNED":
+        issues.append("Bank returned the transfer")
+    if row["ref"] != row["receipt"]:
+        issues.append("Payment references differ")
+    if row["amount"] != row["paid"]:
+        issues.append(f"Bank variance EUR {(row['paid'] - row['amount']) / 100:+.2f}")
+    facts = ". ".join(issues) or "Settled with matching debit and reference"
+    actions = (
+        {"A": "Verify the wallet callback.", "B": "Review settlement timestamps."}
+        if recommendation == "RECONCILE"
+        else {
+            "A": "Request the bank receipt.",
+            "B": "Review beneficiary details.",
+            "C": "Request a ledger audit.",
+        }
+    )
+    team.send("Java rules", "Case lead", recommendation.title(), facts)
+    _, advice = await review_agent.run(
+        team,
+        "Operator",
+        f"Ledger: {wallet}. Bank: {statement}. Rule: {recommendation}. {facts}.",
+        {k: (value, lambda v=value: evidence(v)) for k, value in actions.items()},
+        label="Suggested action",
     )
     return {
-        "tool": name,
-        "finding": evidence,
+        "tool": "Payout review",
+        "finding": facts + ".",
+        "steps": team.steps,
         "advice": advice,
-        "model": model,
-        "tokens": count + tokens,
+        "tokens": team.tokens,
+        "model": team.model,
         "seconds": round(time.monotonic() - started, 1),
     }
 
@@ -162,6 +233,12 @@ async def cases(request: Request):
 
 @app.post("/cases")
 async def change(request: Request, action: Action):
+    if action.stage == 3 and "text/event-stream" in request.headers.get("accept", ""):
+        return stream(lambda emit: process_case(request, action, emit))
+    return await process_case(request, action, lambda event: None)
+
+
+async def process_case(request, action, emit):
     target = action.stage
     key, state = session(request, target == 3)
     current = state.get(action.case, {})
@@ -190,36 +267,7 @@ async def change(request: Request, action: Action):
                     503, "Statement check failed. Retry shortly."
                 ) from exc
             result.update(checked)
-            mismatch = row["paid"] != row["amount"]
-            returned = row["status"] == "RETURNED"
-            facts = (
-                "Bank returned the payment."
-                if returned
-                else "Statement amount differs."
-                if mismatch
-                else "Bank settled the payment. Wallet callback missing."
-            )
-            result["agent"] = await investigate(
-                facts,
-                {
-                    "A": (
-                        "Check settlement status",
-                        lambda: (
-                            "Bank returned the transfer. Verify beneficiary details."
-                            if returned
-                            else "Bank marked payment settled. Do not resend."
-                        ),
-                    ),
-                    "B": (
-                        "Compare ledger amounts",
-                        lambda: (
-                            f"Debit and bank amount differ by EUR {abs(row['paid'] - row['amount']) / 100:.2f}."
-                            if mismatch
-                            else "Debit and statement amounts match. Check bank status before closing."
-                        ),
-                    ),
-                },
-            )
+            result["agent"] = await investigate(row, checked["recommendation"], emit)
         key, state = session(request)
         if state.get(action.case, {}) != current:
             raise HTTPException(409, "Case changed. Refresh and retry.")
@@ -240,7 +288,19 @@ async def change(request: Request, action: Action):
 
     result["log"] = [*current.get("log", []), event(labels[target])]
     if target == 3:
-        result["log"].append(event("Agent · " + result["agent"]["tool"]))
+        result["log"][-1]["time"] = result["agent"]["steps"][0]["time"]
+        result["log"].extend(
+            {
+                "time": step["time"],
+                "label": step["sender"]
+                + " → "
+                + step["recipient"]
+                + " · "
+                + step["tool"],
+            }
+            for step in result["agent"]["steps"]
+            if step["kind"] == "agent"
+        )
     if not target:
         result = {"stage": 0, "version": result["version"], "log": []}
     state[action.case] = result

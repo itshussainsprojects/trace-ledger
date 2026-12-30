@@ -12,9 +12,9 @@ def trace_payout(args: dict) -> dict:
                 [
                     "java",
                     *(
-                        ["-cp", str(base), "Reconcile"]
+                        ["-cp", ".", "Reconcile"]
                         if (base / "Reconcile.class").exists()
-                        else [str(base / "Reconcile.java")]
+                        else ["Reconcile.java"]
                     ),
                     str(row["amount"]),
                     str(row["paid"]),
@@ -22,6 +22,7 @@ def trace_payout(args: dict) -> dict:
                     row["receipt"],
                     row["status"],
                 ],
+                cwd=base,
                 check=True,
                 capture_output=True,
                 text=True,
