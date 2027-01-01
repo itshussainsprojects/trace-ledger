@@ -76,6 +76,9 @@ function RunHistory({ id, run, revision }) {
       <code>{history.workflow}</code>
       <small>Run ID · {history.run}</small>
       <p>Temporal events · UTC · internal workflow tasks hidden</p>
+      {history.truncated && (
+        <p role="status">Showing the first 300 events. More events exist.</p>
+      )}
       <ol>
         {[...history.events].reverse().map((e) => (
           <li key={e.id}>
