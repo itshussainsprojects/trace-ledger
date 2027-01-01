@@ -220,10 +220,14 @@ async def history(request: Request, case: str):
         raise HTTPException(404, "No run in this session.")
     h = handle(await temporal(), r)
     entries = []
+    truncated = False
     async for event in h.fetch_history_events(rpc_timeout=rpc_limit):
         kind = EventType.Name(event.event_type).removeprefix("EVENT_TYPE_")
         if kind.startswith("WORKFLOW_TASK_"):
             continue
+        if len(entries) >= 300:
+            truncated = True
+            break
         field = event.WhichOneof("attributes")
         attrs = getattr(event, field, None) if field else None
         name = getattr(getattr(attrs, "activity_type", None), "name", "")
@@ -237,9 +241,9 @@ async def history(request: Request, case: str):
                 scheduled=getattr(attrs, "scheduled_event_id", 0),
             )
         )
-        if len(entries) >= 300:
-            break
-    return dict(run=r["run"], workflow=r["workflow"], events=entries)
+    return dict(
+        run=r["run"], workflow=r["workflow"], events=entries, truncated=truncated
+    )
 
 
 @app.post("/cases")
