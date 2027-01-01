@@ -1,37 +1,42 @@
 name: CI
-
 on:
   pull_request:
   push:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  lint-test:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        python-version: ['3.13']
-        os: [ubuntu-latest]
-
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Install dependencies
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.13'
+      - run: uv sync --locked
+      - run: uv run --locked poe lint
+      - run: uv run --locked python -m pytest -q
+      - name: Rebuild the desk and check the Pages bundle
+        working-directory: demo
         run: |
-          uv sync
-
-      - name: Format, lint, type check
+          npm install --global pnpm@11.25.0
+          pnpm --ignore-workspace install --frozen-lockfile --ignore-scripts
+          pnpm --ignore-workspace run build
+          git diff --exit-code -- ../docs
+      - name: Exercise local recovery and reconciliation
         run: |
-          uv run poe format
-          uv run poe lint
-          uv run poe lint-types
-
-      - name: Run tests
-        run: |
-          uv run pytest
+          make demo > "$RUNNER_TEMP/desk.log" 2>&1 &
+          trap 'cat "$RUNNER_TEMP/desk.log"' ERR
+          curl --retry 40 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:19302/health
+          .venv/bin/python scripts/check_desk.py
