@@ -36,7 +36,9 @@ jobs:
           git diff --exit-code -- ../docs
       - name: Exercise local recovery and reconciliation
         run: |
-          make demo > "$RUNNER_TEMP/desk.log" 2>&1 &
+          setsid make demo > "$RUNNER_TEMP/desk.log" 2>&1 &
+          desk_pid=$!
+          trap 'kill -TERM -- "-$desk_pid" 2>/dev/null || true' EXIT
           trap 'cat "$RUNNER_TEMP/desk.log"' ERR
           curl --retry 40 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:19302/health
           .venv/bin/python scripts/check_desk.py
