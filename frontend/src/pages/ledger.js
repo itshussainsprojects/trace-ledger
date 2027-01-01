@@ -1,3 +1,6 @@
+export const localMode = document.documentElement.dataset.traceLocal;
+const api = localMode ? "/" : "https://ops.2-29-54-110.sslip.io/trace/";
+
 export async function request(path, body, onEvent, signal) {
   const key = "trace-session-v1";
   let token = localStorage.getItem(key);
@@ -7,7 +10,7 @@ export async function request(path, body, onEvent, signal) {
     ).join("");
     localStorage.setItem(key, token);
   }
-  const res = await fetch("https://ops.2-29-54-110.sslip.io/trace/" + path, {
+  const res = await fetch(api + path, {
     method: body ? "POST" : "GET",
     headers: {
       Accept: onEvent ? "text/event-stream" : "application/json",

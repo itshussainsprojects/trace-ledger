@@ -16,7 +16,7 @@ import {
   ClipboardCopy,
   Activity,
 } from "lucide-react";
-import { request } from "./ledger";
+import { localMode, request } from "./ledger";
 import {
   Dialog,
   DialogPanel,
@@ -843,7 +843,7 @@ export default function Trace() {
           <svg viewBox="0 0 28 28" fill="currentColor">
             <path d="M1 4h26l-6 6H1zm0 9h17l-6 6H1zm0 9h9l-5 5H1z" />
           </svg>
-          Trace Ledger
+          Trace Ledger{localMode && (localMode === "rules" ? " · Local rules" : " · Local model")}
         </div>
 
         <span>Payments　 /　 SEPA</span>
@@ -1054,7 +1054,9 @@ export default function Trace() {
               </p>
               <p>
                 The server checks all three fields before allowing
-                reconciliation. Qwen suggests a follow-up. No money moves.
+                reconciliation. {localMode === "rules"
+                  ? "Local rules select the first allowed action for each role. No model is called."
+                  : "The model suggests a follow-up."} No money moves.
               </p>
               <p>
                 Use Run recovery demo to interrupt a simulated bank lookup. Open

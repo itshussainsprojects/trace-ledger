@@ -1,7 +1,8 @@
 import concurrent.futures
 import uuid
+from collections.abc import Sequence
 from contextlib import contextmanager
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional
 
 from temporalio import activity
 from temporalio.client import Client, WorkflowExecutionStatus
@@ -69,7 +70,7 @@ async def test_flight_booking(client: Client):
         ) -> Dict[str, Any]:
             return {"success": True, "result": "Mock MCP tool result"}
 
-        @activity.defn(name="dynamic_tool_activity", dynamic=True)
+        @activity.defn(dynamic=True)
         async def mock_dynamic_tool_activity(args: Sequence[RawValue]) -> dict:
             return {"success": True, "result": "Mock dynamic tool result"}
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 from fastapi import HTTPException
 
+RULES = os.environ.get("TRACE_RULES") == "1"
 MODEL = os.environ.get("MODEL_URL", "http://127.0.0.1:19301")
 ROOT = Path(__file__).resolve().parents[1]
 ROWS = {
@@ -67,6 +68,8 @@ async def infer(prompt, grammar, limit):
 
 
 async def decide(prompt, options):
+    if RULES:
+        return "A", 0, "Local rules"
     grammar = "root ::= " + " | ".join(json.dumps(k) for k in options)
     key, tokens, model = await infer(prompt, grammar, 2)
     if key not in options:

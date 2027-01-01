@@ -53,6 +53,22 @@ The [React desk](frontend/src/pages/Trace.jsx) sends a transfer ID and case vers
 
 ## Run locally
 
+Install [uv](https://docs.astral.sh/uv/), Make and JDK 17+ with `java` and `javac` on PATH. From a checkout run one command.
+
+```sh
+make demo
+```
+
+Open **[the local desk](http://127.0.0.1:19302/)** when Uvicorn is ready. Select Porto (TR-8039) and choose **Run recovery demo**. After one retry the review should show a €9 shortfall. Escalate it, then try Lisbon (TR-8042) for a matching settlement.
+
+- The first launch needs internet access for Python 3.13, locked dependencies and the Temporal CLI. If automatic CLI download stalls, install the [Temporal CLI](https://github.com/temporalio/cli/releases) on PATH and restart.
+- **Local rules** uses the first permitted action for each of the five roles. It runs the Java check, Temporal worker and API on your machine with no model or API key. The bundled React desk uses the same local origin.
+- **Local model** uses an existing llama.cpp server. Start it with a compatible Qwen model, then run `MODEL_URL=http://127.0.0.1:19301 make demo`. The endpoint must support grammar-constrained chat completions.
+- Press Ctrl+C to stop the server. Local session and Temporal databases live under `.trace-local/`. To reset all local cases, stop the server and move this folder aside. Browser notes are separate.
+- On systems without Make, run `uv run --locked --python 3.13 python -m demo.local`. For verification see [Contributing](CONTRIBUTING.md).
+
+[Roadmap](ROADMAP.md) · [Contributor tasks](https://github.com/vladislav77777/trace-ledger/issues) · [Security policy](SECURITY.md) · [CI](https://github.com/vladislav77777/trace-ledger/actions/workflows/ci.yml)
+
 <details>
 <summary><strong>Sandbox API and local inference</strong></summary>
 
@@ -65,14 +81,14 @@ TRACE_NAMESPACE=default uv run python -m demo.worker
 TRACE_NAMESPACE=default uv run python -m uvicorn demo.server:app --host 127.0.0.1 --port 19302
 ```
 
-Set the base URL in [the client](frontend/src/pages/ledger.js) to `http://127.0.0.1:19302/` before rebuilding for local API development. The checked-in bundle targets the public HTTPS service. In production the proxy limits requests to 32 KB. Leave the worker running for background investigations.
+The standalone hosted build targets the public sandbox. Use the one-command launcher above for a same-origin local UI. In production the proxy limits requests to 32 KB. Leave the worker running for background investigations.
 
 </details>
 
 <details>
 <summary><strong>React frontend and GitHub Pages build</strong></summary>
 
-The checked-in Pages bundle uses the hosted API. To rebuild it, use Node 22 and pnpm 11 from the `demo/` directory.
+The checked-in Pages bundle uses the hosted API. To rebuild it, use Node 24 and pnpm 11.25.0 from the `demo/` directory.
 
 ```sh
 pnpm --ignore-workspace install --frozen-lockfile --ignore-scripts

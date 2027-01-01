@@ -1,5 +1,6 @@
 import asyncio
 import os
+from contextlib import asynccontextmanager
 from typing import Optional
 
 from dotenv import load_dotenv
@@ -14,7 +15,6 @@ from models.data_types import AgentGoalWorkflowParams, CombinedInput
 from shared.config import TEMPORAL_TASK_QUEUE, get_temporal_client
 from workflows.agent_goal_workflow import AgentGoalWorkflow
 
-app = FastAPI()
 temporal_client: Optional[Client] = None
 
 # Load environment variables
@@ -31,12 +31,17 @@ def get_initial_agent_goal():
             return listed_goal
 
 
-@app.on_event("startup")
-async def startup_event():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     global temporal_client
     temporal_client = await get_temporal_client()
+    try:
+        yield
+    finally:
+        temporal_client = None
 
 
+app = FastAPI(lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],

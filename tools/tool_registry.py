@@ -279,7 +279,9 @@ paycheck_bank_integration_status_check = ToolDefinition(
 trace_payout = ToolDefinition(
     name="TracePayout",
     description="Compare a driver debit with a statement. Amounts in EUR cents.",
-    arguments=[ToolArgument(name="transfer_id", type="string", description="Payout ID")],
+    arguments=[
+        ToolArgument(name="transfer_id", type="string", description="Payout ID")
+    ],
 )
 
 financial_check_account_is_valid = ToolDefinition(

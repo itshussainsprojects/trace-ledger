@@ -18,3 +18,14 @@ def test_trace(key, expected):
 
 def test_unknown():
     assert "error" in trace_payout({"transfer_id": "missing"})
+
+
+def test_fixture_coverage():
+    from demo.agents import DOCUMENTS, ROWS
+
+    assert len(ROWS) == 60
+    assert ROWS.keys() == DOCUMENTS.keys()
+    for key, row in ROWS.items():
+        assert type(row["amount"]) is int and row["amount"] > 0
+        assert type(row["paid"]) is int
+        assert DOCUMENTS[key]["transfer"] == row["id"]

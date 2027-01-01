@@ -1,3 +1,7 @@
+.PHONY: demo
+demo:
+	uv run --locked --python 3.13 python -m demo.local
+
 .PHONY: setup install run-worker run-api run-frontend run-train-api run-legacy-worker run-enterprise setup-venv check-python run-dev
 
 setup:
@@ -39,6 +43,7 @@ run-dev:
 # Help command
 help:
 	@echo "Available commands:"
+	@echo "  make demo               - Start Trace Ledger at http://127.0.0.1:19302"
 	@echo "  make setup              - Install all dependencies"
 	@echo "  make run-worker         - Start the Temporal worker"
 	@echo "  make run-api            - Start the API server"

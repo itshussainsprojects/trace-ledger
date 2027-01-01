@@ -37,3 +37,7 @@ coverage.xml
 # Cursor
 .cursor
 demo/node_modules/
+
+.trace-local/
+*.sqlite3*
+*.class

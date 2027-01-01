@@ -535,7 +535,7 @@ class TestMCPIntegration:
             name="stripe", command="python", args=["server.py"]
         )
 
-        async def dummy_conn(*args, **kwargs):
+        def dummy_conn(*args, **kwargs):
             from contextlib import asynccontextmanager
 
             @asynccontextmanager
@@ -576,3 +576,4 @@ class TestMCPIntegration:
 
         assert result["success"] is False
         assert result["error_type"] == "TypeError"
+        assert result["error"] == "boom"

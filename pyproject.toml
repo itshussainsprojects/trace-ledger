@@ -1,7 +1,8 @@
 [project]
-name = "temporal_AI_agent"
-version = "0.2.0"
-description = "Temporal AI Agent"
+name = "trace-ledger"
+version = "1.0.0"
+description = "Synthetic payout investigations with Temporal and operator review"
+maintainers = [{ name = "Vladislav Grigorev" }]
 authors = [
     { name = "Steve Androulakis", email = "steve.androulakis@temporal.io" },
     { name = "Laine Smith", email = "lainecaseysmith@gmail.com" },
@@ -11,8 +12,9 @@ requires-python = ">=3.10,<4.0"
 readme = "README.md"
 license = "MIT"
 dependencies = [
-    "temporalio>=1.8.0,<2",
+    "temporalio>=1.35.0,<2",
     "litellm!=1.82.7,!=1.82.8,>=1.70.0,<2",
+    "httpx>=0.28,<1",
     "pyyaml>=6.0.2,<7",
     "fastapi>=0.115.6,<0.116",
     "uvicorn>=0.34.0,<0.35",
@@ -25,7 +27,7 @@ dependencies = [
 ]
 
 [project.urls]
-"Bug Tracker" = "https://github.com/temporal-community/temporal-ai-agent/issues"
+"Bug Tracker" = "https://github.com/vladislav77777/trace-ledger/issues"
 
 [dependency-groups]
 dev = [
@@ -47,7 +49,8 @@ test = "pytest"
 allow-direct-references = true
 
 [tool.hatch.build]
-packages = ["activities", "api", "goals", "models", "prompts", "shared", "tools", "workflows"]
+exclude = ["demo/node_modules", "**/*.sqlite3*", "**/*.class"]
+packages = ["demo", "activities", "api", "goals", "models", "prompts", "shared", "tools", "workflows"]
 
 [build-system]
 requires = ["hatchling"]
@@ -55,10 +58,12 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
 log_cli = true
 log_cli_level = "INFO"
 log_cli_format = "%(asctime)s [%(levelname)8s] %(message)s (%(filename)s:%(lineno)s)"
-asyncio_default_fixture_loop_scope = "function"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
 norecursedirs = ["vibe"]
 
 [tool.mypy]

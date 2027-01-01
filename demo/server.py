@@ -22,7 +22,7 @@ from temporalio.common import WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError
 
-from demo.agents import MODEL, ROOT, ROWS
+from demo.agents import MODEL, ROOT, ROWS, RULES
 from demo.investigation import QUEUE, Investigation
 
 DB = os.environ.get("STATE_DIRECTORY", str(ROOT / "demo")) + "/trace.sqlite3"
@@ -30,7 +30,9 @@ DB = os.environ.get("STATE_DIRECTORY", str(ROOT / "demo")) + "/trace.sqlite3"
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
+    allow_origins=[]
+    if os.getenv("TRACE_LOCAL") == "1"
+    else [
         "https://vladislav77777.github.io",
         "http://localhost:5173",
         "http://localhost:3000",
@@ -118,9 +120,10 @@ def save(key, state):
 
 @app.get("/health")
 async def health():
-    async with httpx.AsyncClient(timeout=4) as client:
-        response = await client.get(MODEL + "/health")
-        response.raise_for_status()
+    if not RULES:
+        async with httpx.AsyncClient(timeout=4) as client:
+            response = await client.get(MODEL + "/health")
+            response.raise_for_status()
     c = await temporal()
     if not await c.service_client.check_health(timeout=timedelta(seconds=4)):
         raise HTTPException(503, "Temporal unavailable")

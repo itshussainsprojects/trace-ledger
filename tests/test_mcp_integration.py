@@ -1,7 +1,7 @@
 import asyncio
 import uuid
 from collections import deque
-from typing import Sequence
+from collections.abc import Sequence
 from unittest.mock import patch
 
 import pytest
@@ -274,7 +274,7 @@ async def test_mcp_tool_execution_flow(client: Client):
             "filtered_count": 1,
         }
 
-    @activity.defn(name="dynamic_tool_activity", dynamic=True)
+    @activity.defn(dynamic=True)
     async def mock_dynamic_tool_activity(args: Sequence[RawValue]) -> dict:
         payload = activity.payload_converter().from_payload(args[0].payload, dict)
         captured["dynamic_args"] = payload
@@ -380,7 +380,7 @@ async def test_create_invoice_defaults_days_until_due(client: Client):
             "filtered_count": 1,
         }
 
-    @activity.defn(name="dynamic_tool_activity", dynamic=True)
+    @activity.defn(dynamic=True)
     async def mock_dynamic_tool_activity(args: Sequence[RawValue]) -> dict:
         payload = activity.payload_converter().from_payload(args[0].payload, dict)
         captured["dynamic_args"] = payload
@@ -473,7 +473,7 @@ async def test_mcp_tool_failure_recorded(client: Client):
             "filtered_count": 1,
         }
 
-    @activity.defn(name="dynamic_tool_activity", dynamic=True)
+    @activity.defn(dynamic=True)
     async def failing_dynamic_tool(args: Sequence[RawValue]) -> dict:
         return {
             "tool": "list_products",

@@ -92,3 +92,22 @@ async def test_recover_after_worker_exit(env):
             await handle.execute_update(Investigation.command, dict(version=4, stage=5))
             result = await handle.result()
             assert result["stage"] == 5 and result["recommendation"] == "ESCALATE"
+
+
+async def test_rules_mode_never_calls_model(monkeypatch):
+    monkeypatch.setattr(agents, "RULES", True)
+    with patch.object(agents, "infer") as model:
+        assert await agents.decide("choose", {"A": "test", "B": "test"}) == (
+            "A",
+            0,
+            "Local rules",
+        )
+        model.assert_not_called()
+
+
+async def test_model_output_outside_menu_is_rejected(monkeypatch):
+    monkeypatch.setattr(agents, "RULES", False)
+    with patch.object(agents, "infer", return_value=("C", 1, "test")):
+        with pytest.raises(agents.HTTPException) as error:
+            await agents.decide("choose", {"A": "test", "B": "test"})
+        assert error.value.status_code == 503

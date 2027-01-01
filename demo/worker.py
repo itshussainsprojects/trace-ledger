@@ -74,7 +74,11 @@ async def main():
         os.getenv("TEMPORAL_ADDRESS", "127.0.0.1:7233"),
         namespace=os.getenv("TRACE_NAMESPACE", "trace"),
     )
-    worker = Worker(
+    await make_worker(client).run()
+
+
+def make_worker(client):
+    return Worker(
         client,
         task_queue=QUEUE,
         workflows=[Investigation],
@@ -85,7 +89,6 @@ async def main():
         max_concurrent_activity_task_polls=1,
         max_concurrent_workflow_task_polls=2,
     )
-    await worker.run()
 
 
 if __name__ == "__main__":

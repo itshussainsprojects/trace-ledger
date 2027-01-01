@@ -1,5 +1,5 @@
-import asyncio
 import multiprocessing
+import shutil
 import sys
 from typing import AsyncGenerator
 
@@ -23,29 +23,16 @@ def pytest_addoption(parser):
     )
 
 
-@pytest.fixture(scope="session")
-def event_loop():
-    # See https://github.com/pytest-dev/pytest-asyncio/issues/68
-    # See https://github.com/pytest-dev/pytest-asyncio/issues/257
-    # Also need ProactorEventLoop on older versions of Python with Windows so
-    # that asyncio subprocess works properly
-    if sys.version_info < (3, 8) and sys.platform == "win32":
-        loop = asyncio.ProactorEventLoop()
-    else:
-        loop = asyncio.get_event_loop_policy().new_event_loop()
-    yield loop
-    loop.close()
-
-
 @pytest_asyncio.fixture(scope="session")
 async def env(request) -> AsyncGenerator[WorkflowEnvironment, None]:
     env_type = request.config.getoption("--workflow-environment")
     if env_type == "local":
         env = await WorkflowEnvironment.start_local(
+            dev_server_existing_path=shutil.which("temporal"),
             dev_server_extra_args=[
                 "--dynamic-config-value",
                 "frontend.enableExecuteMultiOperation=true",
-            ]
+            ],
         )
     elif env_type == "time-skipping":
         env = await WorkflowEnvironment.start_time_skipping()

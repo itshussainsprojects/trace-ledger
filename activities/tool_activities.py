@@ -1,9 +1,10 @@
 import inspect
 import json
 import os
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
 from litellm import completion
